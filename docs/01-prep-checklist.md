@@ -19,6 +19,17 @@ Linux or macOS recommended (Station has no Windows build yet).
 - [ ] Bring: USB-A↔USB-C **data** cables, a USB hub (cameras eat bandwidth/power), laptop charger, an extension lead
 - [ ] Run `scripts/check_setup.sh` and post the output in the team chat
 
+Suggested layout (what `check_setup.sh` looks for by default; override with env vars):
+```bash
+git clone https://github.com/norma-core/norma-core ~/norma-core          # NORMA_CORE
+mkdir -p ~/tools/station && cd ~/tools/station                            # STATION_DIR
+curl -LO https://github.com/norma-core/norma-core/releases/download/v0.1.0-beta.10/station-linux-amd64.tar.gz
+tar -xzf station-linux-amd64.tar.gz && ./station --web --tcp              # → http://localhost:8889
+uv venv ~/lerobot-env --python 3.12                                       # LEROBOT_ENV (don't use Python 3.13+)
+VIRTUAL_ENV=~/lerobot-env uv pip install "lerobot[feetech,training,dataset,smolvla]"
+```
+Teleop example check: `cd ~/norma-core/software/station/examples/st3215-remote-teleop-py && uv run python main.py --help`
+
 ## C. Knowledge (split across the team, ~2–3 h each)
 Everyone:
 - [ ] Read [00-briefing.md](00-briefing.md) and [02-tech-stack.md](02-tech-stack.md)
