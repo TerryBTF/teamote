@@ -1,0 +1,25 @@
+# secrets
+.env
+*.token
+# data & models — share via HF Hub
+data/
+datasets/
+outputs/
+checkpoints/
+station_data/
+wandb/
+*.parquet
+*.safetensors
+*.pt
+*.ckpt
+*.mp4
+*.zip
+# python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+# os/editor
+.DS_Store
+.vscode/
+.idea/
