@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kitchen-app",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "kitchen_agent.app", "--planner", "rule", "--robot", "sim", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}

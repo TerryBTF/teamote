@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchen Helper</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2330; --muted: #6b7280; --line: #e3e6eb;
+  --accent: #2f6fde; --ok: #1f9d55; --bad: #d64545; --warn: #c98a00;
+  --robot: #eef3fd; --user: #e9f7ef; --stop: #d64545;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #12151b; --panel: #1b2029; --ink: #e7eaf0; --muted: #9aa3b2; --line: #2b323e;
+          --accent: #6b9cff; --ok: #45c07a; --bad: #ff6b6b; --warn: #f0b43c;
+          --robot: #1f2a3d; --user: #1c3327; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+header h1 { font-size: 18px; margin: 0; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.badge.busy { color: var(--warn); border-color: var(--warn); }
+.badge.idle { color: var(--ok); border-color: var(--ok); }
+.spacer { flex: 1; }
+#stopBtn { background: var(--stop); color: #fff; border: 0; border-radius: 10px; padding: 10px 22px; font-weight: 700; font-size: 16px; cursor: pointer; }
+main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.1fr); gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+.cam { position: relative; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+.cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.cam .overlay { position: absolute; left: 10px; bottom: 10px; right: 10px; display: flex; align-items: center; gap: 10px; }
+.gesture-pill { background: rgba(0,0,0,.65); color: #fff; padding: 6px 12px; border-radius: 99px; font-weight: 600; }
+.hold { flex: 1; height: 6px; background: rgba(255,255,255,.25); border-radius: 3px; overflow: hidden; }
+.hold > div { height: 100%; width: 0; background: #fff; }
+#startOverlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); }
+#startOverlay button { font-size: 16px; padding: 12px 20px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+.legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 12px; }
+.legend div { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.legend div.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.legend b { font-size: 18px; margin-right: 4px; }
+.legend small { display: block; color: var(--muted); }
+.talk { display: flex; gap: 8px; margin-top: 12px; }
+.talk input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
+button.secondary { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; }
+#micBtn.rec { background: var(--bad); color: #fff; border-color: var(--bad); }
+.heard { color: var(--muted); font-size: 13px; min-height: 1.4em; margin-top: 6px; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#confirm { display: none; border: 2px solid var(--accent); }
+#confirm.show { display: block; }
+#confirm p { font-size: 17px; margin: 0 0 10px; }
+#confirm .btns { display: flex; gap: 8px; }
+#confirm button { flex: 1; font-size: 16px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); cursor: pointer; background: var(--panel); color: var(--ink); }
+#confirm .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+#chat { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; }
+.msg { padding: 8px 12px; border-radius: 12px; max-width: 85%; }
+.msg.robot { background: var(--robot); align-self: flex-start; }
+.msg.user { background: var(--user); align-self: flex-end; }
+.msg.sys { align-self: center; color: var(--muted); font-size: 13px; }
+.msg.err { align-self: center; color: var(--bad); font-size: 13px; }
+.msg .who { font-size: 11px; color: var(--muted); display: block; }
+#steps { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 260px; overflow-y: auto; }
+#steps div { padding: 2px 0; border-bottom: 1px dashed var(--line); overflow-wrap: anywhere; }
+#steps .think { color: var(--muted); font-style: italic; font-family: system-ui, sans-serif; }
+.scene { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+.scene dt { color: var(--muted); }
+.scene dd { margin: 0; }
+#sceneImg { width: 100%; border-radius: 8px; margin-top: 8px; display: none; }
+.outcome { font-weight: 700; }
+.outcome.ok { color: var(--ok); }
+.outcome.fail { color: var(--bad); }
+select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.warn { color: var(--warn); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 Kitchen Helper <span style="font-weight:400;color:var(--muted)">· remote</span></h1>
+  <span id="state" class="badge">connecting…</span>
+  <span id="mode" class="badge"></span>
+  <label id="scenarioWrap" style="display:none;font-size:13px;color:var(--muted)">sim scenario
+    <select id="scenario"></select></label>
+  <span class="spacer"></span>
+  <button id="stopBtn" title="Open palm ✋ also stops">✋ STOP</button>
+</header>
+
+<main>
+  <section class="col">
+    <div class="card">
+      <h2>You · webcam gestures</h2>
+      <div class="cam">
+        <video id="video" playsinline muted></video>
+        <canvas id="canvas"></canvas>
+        <div class="overlay"><span id="gestureLabel" class="gesture-pill">—</span><div class="hold"><div id="holdBar"></div></div></div>
+        <div id="startOverlay"><button id="startBtn">Enable camera, mic &amp; sound</button></div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="talk">
+        <button id="micBtn" class="secondary" title="Click or hold Space to talk">🎙 Talk</button>
+        <input id="textIn" placeholder="…or type a request, e.g. green tea with two sugar cubes">
+        <button id="sendBtn" class="secondary">Send</button>
+      </div>
+      <div class="heard" id="heard"></div>
+      <div class="warn" id="warn"></div>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="card" id="confirm">
+      <h2>Robot asks</h2>
+      <p id="confirmQ"></p>
+      <div class="btns"><button id="yesBtn">👍 Yes</button><button id="noBtn">👎 No</button></div>
+      <div class="hint">Thumbs up / thumbs down to the camera, or say "yes" / "no".</div>
+    </div>
+    <div class="card">
+      <h2>Conversation</h2>
+      <div id="chat"></div>
+    </div>
+    <div class="card">
+      <h2>What the robot sees</h2>
+      <dl class="scene" id="scene"><dt>—</dt><dd>no look yet</dd></dl>
+      <img id="sceneImg" alt="latest table camera frame">
+    </div>
+    <div class="card">
+      <h2>What the AI is doing <span id="outcome" class="outcome"></span></h2>
+      <div id="steps"></div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
+
+// MediaPipe's built-in gesture classes -> our meaning
+const GESTURES = {
+  Pointing_Up: { emoji: "☝️", kind: "task", key: "one" },
+  Victory:     { emoji: "✌️", kind: "task", key: "two" },
+  ILoveYou:    { emoji: "🤟", kind: "task", key: "three" },
+  Thumb_Up:    { emoji: "👍", kind: "yes" },
+  Thumb_Down:  { emoji: "👎", kind: "no" },
+  Open_Palm:   { emoji: "✋", kind: "stop" },
+};
+const HOLD_MS = { task: 800, yes: 600, no: 600, stop: 350 };
+const MIN_SCORE = 0.6;
+
+let cfg = {}, busy = false, pending = null, lastSeq = 0;
+
+// ------------------------------------------------------------------ server calls
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const request = (payload) => api("/api/request", payload).catch((e) => addMsg("err", e.message));
+const answer = (yes, source) => pending && api("/api/confirm", { id: pending.id, answer: yes, source });
+const stopRobot = () => api("/api/stop", {});
+
+// ------------------------------------------------------------------ UI helpers
+function addMsg(cls, text, who) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  if (who) { const w = document.createElement("span"); w.className = "who"; w.textContent = who; d.append(w); }
+  d.append(document.createTextNode(text));
+  $("chat").append(d); $("chat").scrollTop = 1e9;
+}
+function addStep(html, cls) {
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.innerHTML = html; $("steps").append(d); $("steps").scrollTop = 1e9;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short = (o, n = 110) => { const s = JSON.stringify(o); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+function setBusy(b) {
+  busy = b;
+  $("state").textContent = b ? "robot working" : "ready";
+  $("state").className = "badge " + (b ? "busy" : "idle");
+}
+function showConfirm(c) {
+  pending = c;
+  $("confirm").classList.toggle("show", !!c);
+  if (c) $("confirmQ").textContent = c.question;
+}
+function showScene(scene, img) {
+  const cup = scene.cup || {};
+  const rows = [
+    ["mug", cup.present ? `${cup.upright ? "upright" : "tipped over"}, ${cup.location || "?"}` : "not visible"],
+    ["in mug", (cup.contents || []).join(", ") || "empty"],
+    ["supplies", Object.entries(scene.supplies || {}).map(([k, v]) => `${k.replace("_", " ")}: ${v}`).join(" · ")],
+    ["on table", (scene.loose_items_on_table || []).join(", ") || "—"],
+  ];
+  if (scene.notes) rows.push(["notes", scene.notes]);
+  if (scene.error) rows.push(["error", scene.error]);
+  $("scene").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  if (img) { $("sceneImg").src = img; $("sceneImg").style.display = "block"; }
+}
+
+// ------------------------------------------------------------------ robot voice (queued)
+const audioQ = []; let playing = false;
+function speak(text, url) {
+  audioQ.push({ text, url });
+  if (!playing) playNext();
+}
+function playNext() {
+  const item = audioQ.shift();
+  if (!item) { playing = false; return; }
+  playing = true;
+  if (item.url) {
+    const a = new Audio(item.url);
+    a.onended = a.onerror = playNext;
+    a.play().catch(playNext);
+  } else if ("speechSynthesis" in window) {          // no ElevenLabs key: browser voice
+    const u = new SpeechSynthesisUtterance(item.text);
+    u.lang = "en-US"; u.onend = u.onerror = playNext;
+    speechSynthesis.speak(u);
+  } else playNext();
+}
+
+// ------------------------------------------------------------------ events from the server
+function handle(ev) {
+  switch (ev.type) {
+    case "user":
+      addMsg("user", ev.text, { gesture: "gesture", voice: "voice", text: "typed", button: "button" }[ev.source] || ev.source);
+      if (ev.run) { $("steps").innerHTML = ""; $("outcome").textContent = ""; setBusy(true); }
+      break;
+    case "say": addMsg("robot", ev.text, "robot"); speak(ev.text, ev.audio); break;
+    case "confirm": showConfirm(ev); break;
+    case "confirm_done": if (pending && pending.id === ev.id) showConfirm(null); break;
+    case "stop": addMsg("sys", "✋ STOP sent — no more arm motion"); showConfirm(null); break;
+    case "idle": setBusy(false); showConfirm(null); break;
+    case "error": addMsg("err", ev.text); break;
+    case "info": addMsg("sys", ev.text); break;
+    case "world": addStep(`<span class="think">sim world now · mug: ${esc(ev.mug.join(", ") || "empty")} · table: ${esc(ev.table.join(", ") || "—")}</span>`); break;
+    case "agent": {
+      if (ev.event === "model_text") addStep(`<span class="think">💭 ${esc(ev.text)}</span>`);
+      if (ev.event === "tool") {
+        const r = ev.result || {};
+        if (ev.name === "look" && r.scene) showScene(r.scene, ev.image);
+        if (ev.name === "say" || ev.name === "ask_confirm") break;
+        const detail = ev.name === "look" ? "" : " → " + esc(short(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "ok"))));
+        addStep(`${r.ok ? "✅" : "❌"} <b>${esc(ev.name)}</b>(${esc(Object.values(ev.args || {}).join(", "))})${detail}`);
+      }
+      if (ev.event === "outcome") {
+        const o = $("outcome");
+        o.textContent = ev.success ? "· done ✅" : `· ${ev.summary || "not done"} ❌`;
+        o.className = "outcome " + (ev.success ? "ok" : "fail");
+        addStep(`<b>${ev.success ? "SUCCESS" : "NOT DONE"}</b> · ${esc(ev.summary)} · ${ev.tool_calls} tool calls · ${ev.seconds}s`);
+      }
+      break;
+    }
+  }
+}
+async function pollEvents() {
+  for (;;) {
+    try {
+      const { events } = await api(`/api/events?after=${lastSeq}`);
+      for (const ev of events) { lastSeq = Math.max(lastSeq, ev.seq); handle(ev); }
+    } catch (e) {
+      $("state").textContent = "disconnected"; $("state").className = "badge";
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+}
+
+// ------------------------------------------------------------------ voice / text input
+const YES = /\b(yes|yeah|yep|sure|ok(ay)?|go ahead|do it|confirm)\b/i;
+const NO = /\b(no|nope|cancel|don'?t)\b/i;
+function utterance(text, source) {
+  text = text.trim();
+  if (!text) return;
+  $("heard").textContent = (source === "voice" ? "heard: " : "") + `“${text}”`;
+  if (/\bstop\b/i.test(text)) return stopRobot();
+  if (pending) {
+    if (YES.test(text)) return answer(true, source);
+    if (NO.test(text)) return answer(false, source);
+    return addMsg("sys", "Waiting for a yes or no.");
+  }
+  if (busy) return addMsg("sys", "Robot is busy — say “stop” to interrupt.");
+  request({ text, source });
+}
+$("sendBtn").onclick = () => { utterance($("textIn").value, "text"); $("textIn").value = ""; };
+$("textIn").onkeydown = (e) => { if (e.key === "Enter") $("sendBtn").click(); };
+
+let rec = null, chunks = [], micStream = null;
+async function startRec() {
+  if (rec) return;
+  if (!cfg.stt) { $("warn").textContent = "Speech-to-text needs ELEVENLABS_API_KEY on the server — type instead."; return; }
+  micStream = micStream || await navigator.mediaDevices.getUserMedia({ audio: true });
+  const type = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+  rec = new MediaRecorder(micStream, type ? { mimeType: type } : {});
+  chunks = [];
+  rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.onstop = async () => {
+    const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+    rec = null; $("micBtn").classList.remove("rec"); $("micBtn").textContent = "🎙 Talk";
+    if (blob.size < 1500) { $("heard").textContent = "(too short — hold a bit longer)"; return; }
+    $("heard").textContent = "transcribing…";
+    const fd = new FormData(); fd.append("audio", blob, "speech.webm");
+    try {
+      const r = await fetch("/api/stt", { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      utterance(j.text, "voice");
+    } catch (e) { $("heard").textContent = "speech-to-text failed: " + e.message; }
+  };
+  rec.start();
+  $("micBtn").classList.add("rec"); $("micBtn").textContent = "⏺ Listening… (click to send)";
+}
+const stopRec = () => rec && rec.state === "recording" && rec.stop();
+$("micBtn").onclick = () => (rec ? stopRec() : startRec());
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && !e.repeat && document.activeElement !== $("textIn")) { e.preventDefault(); startRec(); }
+});
+document.addEventListener("keyup", (e) => { if (e.code === "Space" && document.activeElement !== $("textIn")) stopRec(); });
+
+$("stopBtn").onclick = stopRobot;
+$("yesBtn").onclick = () => answer(true, "button");
+$("noBtn").onclick = () => answer(false, "button");
+
+// ------------------------------------------------------------------ gestures
+let recognizer = null, lastVideoTime = -1;
+let held = { name: null, since: 0, fired: false };
+
+function onGesture(name) {
+  const g = GESTURES[name];
+  if (g.kind === "stop") { if (busy) stopRobot(); return; }
+  if (g.kind === "yes" || g.kind === "no") {
+    if (pending) answer(g.kind === "yes", "gesture");
+    return;
+  }
+  if (g.kind === "task" && !busy && !pending) request({ gesture: g.key, source: "gesture" });
+}
+function trackGesture(name, now) {
+  if (name !== held.name) held = { name, since: now, fired: false };
+  const g = name && GESTURES[name];
+  const need = g ? HOLD_MS[g.kind] : 0;
+  const frac = g && !held.fired ? Math.min(1, (now - held.since) / need) : 0;
+  $("holdBar").style.width = (frac * 100) + "%";
+  $("gestureLabel").textContent = g ? `${g.emoji} ${name.replace("_", " ")}` : (name && name !== "None" ? name : "—");
+  document.querySelectorAll(".legend div").forEach((d) => d.classList.toggle("active", d.dataset.g === name));
+  if (g && !held.fired && now - held.since >= need) { held.fired = true; onGesture(name); }
+}
+function drawHands(result) {
+  const c = $("canvas"), ctx = c.getContext("2d");
+  c.width = $("video").videoWidth; c.height = $("video").videoHeight;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#4ade80";
+  for (const hand of result.landmarks || []) for (const p of hand) {
+    ctx.beginPath(); ctx.arc(p.x * c.width, p.y * c.height, 3, 0, 7); ctx.fill();
+  }
+}
+function loop() {
+  const v = $("video");
+  if (recognizer && v.readyState >= 2 && v.currentTime !== lastVideoTime) {
+    lastVideoTime = v.currentTime;
+    const now = performance.now();
+    const res = recognizer.recognizeForVideo(v, now);
+    drawHands(res);
+    const top = res.gestures?.[0]?.[0];
+    trackGesture(top && top.score >= MIN_SCORE ? top.categoryName : null, now);
+  }
+  requestAnimationFrame(loop);
+}
+async function startCamera() {
+  $("startBtn").textContent = "Starting…";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    $("video").srcObject = stream; await $("video").play();
+  } catch (e) {
+    $("startBtn").textContent = "Camera blocked — " + e.name;
+    $("warn").textContent = location.protocol === "http:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1"
+      ? "Webcam/mic need HTTPS on another computer: run the server with --https." : String(e);
+    return;
+  }
+  speak("", null);                                     // unlock audio playback after the click
+  $("startOverlay").style.display = "none";
+  try {
+    const { FilesetResolver, GestureRecognizer } = await import(`${MP}/vision_bundle.mjs`);
+    const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+    recognizer = await GestureRecognizer.createFromOptions(files, {
+      baseOptions: { modelAssetPath: MODEL, delegate: "GPU" }, runningMode: "VIDEO", numHands: 1 });
+    $("gestureLabel").textContent = "show a gesture";
+  } catch (e) {
+    $("warn").textContent = "Gesture model failed to load (needs internet for MediaPipe): " + e.message;
+  }
+  requestAnimationFrame(loop);
+}
+$("startBtn").onclick = startCamera;
+
+// ------------------------------------------------------------------ boot
+(async () => {
+  cfg = await api("/api/config");
+  lastSeq = cfg.last_seq;
+  setBusy(cfg.busy);
+  $("mode").textContent = `robot: ${cfg.robot} · planner: ${cfg.planner}${cfg.camera ? " · camera" : ""}`;
+  $("legend").innerHTML = Object.entries(GESTURES).map(([name, g]) => {
+    const what = g.kind === "task" ? cfg.gestures[g.key] : { yes: "confirm", no: "decline", stop: "STOP the arm" }[g.kind];
+    return `<div data-g="${name}"><b>${g.emoji}</b>${name.replace("_", " ")}<small>${esc(what)}</small></div>`;
+  }).join("");
+  if (!cfg.tts) $("warn").textContent = "No ELEVENLABS_API_KEY: using the browser's voice; typing instead of speech-to-text.";
+  if (cfg.robot === "sim") {
+    $("scenarioWrap").style.display = "";
+    $("scenario").innerHTML = Object.entries(cfg.scenarios).map(([k, v]) =>
+      `<option value="${k}" ${k === cfg.scenario ? "selected" : ""} title="${esc(v)}">${k}</option>`).join("");
+    $("scenario").onchange = (e) => api("/api/scenario", { scenario: e.target.value });
+  }
+  pollEvents();
+})();
+</script>
+</body>
+</html>

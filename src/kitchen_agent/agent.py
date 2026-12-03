@@ -30,8 +30,9 @@ class Outcome:
 
 
 class Trace:
-    def __init__(self, run_dir: Path | None):
+    def __init__(self, run_dir: Path | None, on_event=None):
         self.run_dir = run_dir
+        self.on_event = on_event
         self.f = None
         if run_dir:
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -39,6 +40,11 @@ class Trace:
 
     def write(self, **rec):
         rec["t"] = round(time.time(), 3)
+        if self.on_event:
+            try:
+                self.on_event(rec)
+            except Exception:  # a UI problem must never stop the robot loop
+                log.exception("on_event failed")
         if self.f:
             self.f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             self.f.flush()
@@ -64,8 +70,8 @@ def _short(d: dict, n: int = 160) -> str:
 
 
 def run(request: str, planner, toolbox: ToolBox, run_dir: Path | None = None,
-        max_steps: int = MAX_STEPS, verbose: bool = True) -> Outcome:
-    trace = Trace(run_dir)
+        max_steps: int = MAX_STEPS, verbose: bool = True, on_event=None) -> Outcome:
+    trace = Trace(run_dir, on_event)
     t0 = time.time()
     n_calls = 0
     trace.write(event="request", request=request)
