@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaMote poster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cream: #F6F1E6;
+    --paper: #FFFDF8;
+    --tea: #1E3A2C;        /* deep tea green */
+    --tea-2: #2F5A44;
+    --leaf: #DCE8D6;
+    --amber: #C46F2A;      /* brewed tea */
+    --amber-soft: #F6E3CF;
+    --ink: #22211E;
+    --muted: #6B675E;
+    --line: #E3DCCD;
+  }
+  @page { size: 1920px 1080px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--cream); }
+  body { font-family: Inter, "Noto Sans", sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .poster { width: 1920px; height: 1080px; padding: 44px 56px 30px; display: grid;
+            grid-template-rows: auto 1fr auto; gap: 26px; overflow: hidden; }
+
+  /* ---------- header ---------- */
+  header { display: flex; justify-content: space-between; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 26px; }
+  .logo { width: 118px; height: 118px; border-radius: 30px; background: var(--tea); display: grid; place-items: center; }
+  h1 { font-family: Fraunces, Georgia, serif; font-weight: 700; font-size: 104px; line-height: .9; margin: 0; color: var(--tea); letter-spacing: -2px; }
+  h1 span { color: var(--amber); }
+  .tagline { font-size: 30px; color: var(--ink); margin-top: 10px; font-weight: 500; }
+  .tagline em { font-style: normal; color: var(--amber); }
+  .event { text-align: right; }
+  .event .pill { display: inline-block; background: var(--tea); color: var(--paper); font-weight: 600; font-size: 20px;
+                 padding: 10px 22px; border-radius: 99px; letter-spacing: .3px; }
+  .event .team { margin-top: 12px; font-size: 20px; color: var(--muted); }
+
+  /* ---------- body ---------- */
+  main { display: grid; grid-template-columns: 520px 1fr 470px; gap: 26px; min-height: 0; }
+  .col { display: flex; flex-direction: column; gap: 22px; min-height: 0; }
+  .card { background: var(--paper); border: 1.5px solid var(--line); border-radius: 22px; padding: 24px 26px; overflow: hidden; }
+  .card.dark { background: var(--tea); border-color: var(--tea); color: var(--paper); }
+  h2 { font-family: Fraunces, Georgia, serif; font-weight: 700; font-size: 31px; margin: 0 0 14px; color: var(--tea); display: flex; align-items: center; gap: 12px; }
+  .dark h2 { color: var(--paper); }
+  .num { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--amber); color: #fff; font-family: Inter, sans-serif;
+         font-size: 18px; font-weight: 700; display: grid; place-items: center; }
+  p { margin: 0; font-size: 19px; line-height: 1.45; color: var(--muted); }
+  .dark p { color: #CFDCD3; }
+
+  .todo { border: 2.5px dashed var(--amber); background: var(--amber-soft); border-radius: 16px; color: #8A4A17;
+          display: grid; place-items: center; text-align: center; font-size: 18px; font-weight: 500; padding: 14px; }
+  .todo b { display: block; font-size: 14px; letter-spacing: 2px; margin-bottom: 4px; }
+
+  /* col A */
+  .hero { flex: 1; min-height: 0; }
+  .hero-card { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .gestures { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .g { display: flex; align-items: center; gap: 14px; background: var(--cream); border-radius: 14px; padding: 12px 14px; }
+  .g .ic { font-size: 36px; line-height: 1; width: 44px; text-align: center; }
+  .g b { display: block; font-size: 19px; color: var(--ink); }
+  .g span { font-size: 15px; color: var(--muted); }
+  .g.stop { background: #F7DCD6; }
+  .g.stop b { color: #9B2C1C; }
+
+  /* col B: architecture */
+  .flow { display: grid; grid-template-columns: 1fr 42px 1.25fr 42px 1fr 42px 0.9fr; align-items: stretch; margin-top: 6px; }
+  .node { background: rgba(255,255,255,.08); border: 1.5px solid rgba(255,255,255,.28); border-radius: 16px; padding: 16px 14px; text-align: center; }
+  .node .ic { font-size: 36px; }
+  .node b { display: block; font-size: 20px; margin: 6px 0 4px; color: #fff; }
+  .node span { font-size: 15px; color: #CFDCD3; line-height: 1.35; display: block; }
+  .node.brain { background: var(--amber); border-color: var(--amber); }
+  .node.brain span { color: #FFF1E3; }
+  .arrow { display: grid; place-items: center; color: #9FC0AC; font-size: 30px; }
+  .loop { margin-top: 14px; display: flex; align-items: center; gap: 10px; font-size: 16px; color: #CFDCD3; padding-left: 4px; }
+  .loop svg { flex: none; }
+
+  .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 4px; }
+  .frame { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 1; background: #ddd; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 10px 10px; color: #fff; font-size: 16px; white-space: nowrap; font-weight: 600;
+                background: linear-gradient(transparent, rgba(20,30,24,.85)); }
+  .frame .cap i { font-style: normal; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+                  background: var(--amber); font-size: 13px; margin-right: 6px; vertical-align: 1px; }
+  .note { font-size: 14px; color: var(--muted); margin-top: 10px; }
+
+  .skills { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .skill { background: var(--cream); border-radius: 12px; padding: 10px 14px; font-size: 16px; color: var(--ink); }
+  .skill b { color: var(--amber); margin-right: 6px; }
+  .skill span { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
+  /* col C */
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { background: var(--leaf); border-radius: 14px; padding: 10px 14px; }
+  .stat b { font-family: Fraunces, Georgia, serif; font-size: 36px; line-height: 1; color: var(--tea); display: block; }
+  .stat span { font-size: 15px; color: var(--tea-2); }
+  .result { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .result .todo { flex: 1; }
+  .result .big { font-family: Fraunces, Georgia, serif; font-size: 52px; color: var(--amber); line-height: 1; }
+  .next { display: flex; gap: 16px; align-items: stretch; }
+  .next ul { margin: 0; padding-left: 20px; font-size: 17px; color: var(--muted); line-height: 1.5; flex: 1; }
+  .qr { width: 96px; height: 96px; flex: none; font-size: 13px; padding: 6px; }
+
+  footer { display: flex; justify-content: space-between; align-items: center; font-size: 17px; color: var(--muted);
+           border-top: 1.5px solid var(--line); padding-top: 14px; }
+  footer b { color: var(--tea); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="poster">
+
+  <header>
+    <div class="brand">
+      <div class="logo">
+        <!-- cup with a waving signal -->
+        <svg width="82" height="82" viewBox="0 0 64 64" fill="none" stroke="#FFFDF8" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 30h32v8a14 14 0 0 1-14 14h-4A14 14 0 0 1 12 38z"/>
+          <path d="M44 34h3a6 6 0 0 1 0 12h-4"/>
+          <path d="M28 22c3-3 7-3 10 0" stroke="#E9A066"/>
+          <path d="M23 15c6-6 15-6 21 0" stroke="#E9A066"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Tea<span>Mote</span></h1>
+        <div class="tagline">Wave or say it — <em>your robot makes the tea.</em></div>
+      </div>
+    </div>
+    <div class="event">
+      <div class="pill">Embodied with North Star · Hackathon</div>
+      <div class="team">Team [team name] · [member names]</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===== Column A: the product ===== -->
+    <div class="col">
+      <div class="card hero-card">
+        <h2><span class="num">1</span>Tea, without getting up</h2>
+        <p>On the sofa, in bed, or not even home: open TeaMote, ask for a tea, and the arm in your kitchen makes it.</p>
+        <div class="todo hero"><div><b>PHOTO</b>Someone waving at the laptop<br>while the arm brews tea in the background</div></div>
+      </div>
+      <div class="card">
+        <h2><span class="num">2</span>Ask your way</h2>
+        <div class="gestures">
+          <div class="g"><div class="ic">☝️</div><div><b>Order tea</b><span>Point up / ✌️ in the app</span></div></div>
+          <div class="g"><div class="ic">🎙️</div><div><b>Just say it</b><span>“Make me a tea”</span></div></div>
+          <div class="g"><div class="ic">👍</div><div><b>Confirm</b><span>Robot asks before it moves</span></div></div>
+          <div class="g stop"><div class="ic">✋</div><div><b>Stop, anytime</b><span>Open palm halts the arm</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Column B: how it works ===== -->
+    <div class="col">
+      <div class="card dark">
+        <h2><span class="num">3</span>How it works</h2>
+        <div class="flow">
+          <div class="node"><div class="ic">📱</div><b>TeaMote app</b><span>Webcam gestures + voice, from anywhere</span></div>
+          <div class="arrow">➜</div>
+          <div class="node brain"><div class="ic">🧠</div><b>Claude Code harness</b><span>Understands the request, plans steps, asks to confirm, checks the result</span></div>
+          <div class="arrow">➜</div>
+          <div class="node"><div class="ic">🦾</div><b>VLA policy</b><span>Learned skills: take a tea bag, drop it in the cup</span></div>
+          <div class="arrow">➜</div>
+          <div class="node"><div class="ic">🍵</div><b>ElRobot arm</b><span>In your kitchen</span></div>
+        </div>
+        <div class="loop">
+          <svg width="30" height="22" viewBox="0 0 30 22" fill="none" stroke="#E9A066" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M27 4v6a6 6 0 0 1-6 6H4"/><path d="M9 11l-5 5 5 5"/></svg>
+          Wrist + table cameras feed back to the agent, so it sees whether the tea bag really landed in the cup.
+        </div>
+      </div>
+      <div class="card" style="flex:1; min-height:0;">
+        <h2><span class="num">4</span>What the robot sees</h2>
+        <div class="strip">
+          <div class="frame"><img src="img/step1_scene.jpg" alt=""><div class="cap"><i>1</i>Spot the cup</div></div>
+          <div class="frame"><img src="img/step2_grab.jpg" alt=""><div class="cap"><i>2</i>Grab a bag</div></div>
+          <div class="frame"><img src="img/step3_carry.jpg" alt=""><div class="cap"><i>3</i>Carry it over</div></div>
+          <div class="frame"><img src="img/step4_drop.jpg" alt=""><div class="cap"><i>4</i>Drop it in</div></div>
+        </div>
+        <div class="skills">
+          <div class="skill"><b>Skill A</b> take a tea bag out of the box <span>37 demos</span></div>
+          <div class="skill"><b>Skill B</b> put the tea bag into the cup <span>45 demos</span></div>
+        </div>
+        <div class="note">Frames from our recorded demonstrations (table and wrist cameras).</div>
+      </div>
+    </div>
+
+    <!-- ===== Column C: data, results, next ===== -->
+    <div class="col">
+      <div class="card">
+        <h2><span class="num">5</span>Taught by showing</h2>
+        <p style="margin-bottom:12px;">We moved a leader arm by hand; every move became training data.</p>
+        <div class="stats">
+          <div class="stat"><b>82</b><span>demonstrations</span></div>
+          <div class="stat"><b>25 min</b><span>of robot data</span></div>
+          <div class="stat"><b>2</b><span>tea skills learned</span></div>
+          <div class="stat"><b>30°→1°</b><span>teleop error after our fix</span></div>
+        </div>
+      </div>
+      <div class="card result">
+        <h2><span class="num">6</span>Results</h2>
+        <div class="todo" style="display:flex;gap:18px;justify-content:center;"><div class="big">N / M</div><div style="text-align:left;"><b>RESULT</b>teas made on the real arm</div></div>
+      </div>
+      <div class="card">
+        <h2><span class="num">7</span>Next</h2>
+        <div class="next">
+          <ul>
+            <li>Pour the hot water too</li>
+            <li>More drinks, any kitchen</li>
+            <li>Fewer checks as trust grows</li>
+          </ul>
+          <div class="todo qr"><div><b>QR</b>demo video</div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div>Built with <b>Claude Code</b> · <b>NormaCore Station</b> · <b>ElRobot</b> · <b>LeRobot / Hugging Face</b></div>
+    <div>github.com/[repo]</div>
+  </footer>
+
+</div>
+</body>
+</html>

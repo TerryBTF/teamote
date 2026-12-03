@@ -10,7 +10,8 @@ drivers:
   usb-video:
     enabled: true
     resize_target: 224
-    formats: []
+    formats:
+    - format: "640x480@30fps,mjpeg"
     frame-skip: 0
 inference:
 - queue-id: inference/normvla

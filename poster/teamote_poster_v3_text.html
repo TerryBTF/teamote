@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaMote poster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0B0B0D;
+    --card: rgba(255,255,255,.045);
+    --card-2: rgba(255,255,255,.07);
+    --line: rgba(255,255,255,.11);
+    --white: #F4F4F5;
+    --muted: #A3A3AB;
+    --dim: #6E6E76;
+    --orange: #FF7A1A;
+    --orange-soft: rgba(255,122,26,.14);
+    --red: #FF5A4E;
+  }
+  @page { size: 1920px 1080px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  body { font-family: Inter, "Noto Sans", sans-serif; color: var(--white); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .poster { width: 1920px; height: 1080px; padding: 40px 52px 34px; overflow: hidden; position: relative;
+            display: grid; grid-template-rows: auto 1fr auto; gap: 22px;
+            background:
+              radial-gradient(900px 520px at 88% -10%, rgba(255,122,26,.16), transparent 70%),
+              radial-gradient(800px 600px at -5% 110%, rgba(120,130,160,.12), transparent 70%),
+              var(--bg); }
+
+  .display { font-family: Archivo, Inter, sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: -.5px; }
+
+  /* header */
+  header { display: flex; justify-content: space-between; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 24px; }
+  .logo { width: 104px; height: 104px; border-radius: 26px; background: var(--orange); display: grid; place-items: center; }
+  h1 { font-size: 104px; line-height: .86; margin: 0; }
+  h1 span { color: var(--orange); }
+  .tagline { font-size: 27px; margin-top: 10px; color: var(--muted); font-weight: 500; }
+  .tagline b { color: var(--white); font-weight: 600; }
+  .event { text-align: right; }
+  .event .kicker { font-size: 15px; letter-spacing: 3px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+  .event .name { font-size: 40px; line-height: 1; margin: 8px 0 10px; }
+  .event .meta { font-size: 17px; color: var(--muted); line-height: 1.5; }
+  .event .meta b { color: var(--white); font-weight: 500; }
+
+  /* grid */
+  main { display: grid; grid-template-columns: 440px 1fr 470px; gap: 20px; min-height: 0; }
+  .col { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; overflow: hidden; }
+  h2 { font-family: Archivo, Inter, sans-serif; font-weight: 800; text-transform: uppercase; font-size: 23px; letter-spacing: .3px;
+       margin: 0 0 12px; display: flex; align-items: baseline; gap: 12px; }
+  h2 .n { color: var(--orange); font-size: 17px; letter-spacing: 1px; }
+  p { margin: 0; font-size: 17px; line-height: 1.45; color: var(--muted); }
+
+  .todo { border: 2px dashed var(--orange); background: var(--orange-soft); border-radius: 14px; color: #FFB27A;
+          display: grid; place-items: center; text-align: center; font-size: 16px; padding: 10px; }
+  .todo b { display: block; font-size: 12px; letter-spacing: 2.5px; margin-bottom: 4px; color: var(--orange); }
+
+  /* col A */
+  .moment { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .moment .todo { flex: 1; }
+  .ask { display: grid; gap: 7px; }
+  .g { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 12px; background: var(--card-2); border-radius: 12px; padding: 7px 12px; }
+  .g .ic { font-size: 26px; text-align: center; line-height: 1; }
+  .g b { display: block; font-size: 17px; font-weight: 600; }
+  .g span { font-size: 14.5px; color: var(--muted); }
+  .g.stop { background: rgba(255,90,78,.13); }
+  .g.stop b { color: var(--red); }
+
+  /* col B: agent */
+  .pipe { display: grid; grid-template-columns: 1fr 26px 1.35fr 26px 1fr 26px .85fr; align-items: stretch; margin-bottom: 14px; }
+  .node { border: 1px solid var(--line); background: var(--card-2); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .node .ic { font-size: 26px; }
+  .node b { display: block; font-size: 16.5px; font-weight: 600; }
+  .node span { display: block; font-size: 13px; color: var(--muted); line-height: 1.3; }
+  .node.brain { background: var(--orange); border-color: var(--orange); }
+  .node.brain span { color: #FFE6D2; }
+  .arr { display: grid; place-items: center; color: var(--dim); font-size: 20px; }
+
+  .loop-title { font-size: 14px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--orange); font-weight: 700; margin: 2px 0 10px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; flex: 1; min-height: 0; }
+  .step { background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .step .top { display: flex; align-items: center; gap: 10px; }
+  .step .k { font-family: Archivo, sans-serif; font-weight: 900; font-size: 30px; color: var(--orange); line-height: 1; }
+  .step b { font-size: 18px; font-weight: 600; line-height: 1.15; }
+  .step p { font-size: 15px; line-height: 1.42; }
+  .step q { display: block; quotes: none; color: var(--white); font-size: 15px; line-height: 1.4; border-left: 2px solid var(--orange); padding-left: 10px; margin-top: auto; }
+
+  .for { display: flex; gap: 8px; flex-wrap: wrap; }
+  .for span { background: var(--orange-soft); color: #FFC79E; border-radius: 99px; padding: 5px 12px; font-size: 14.5px; font-weight: 500; }
+  .moment { justify-content: space-between; }
+  .photo { position: relative; border-radius: 12px; overflow: hidden; height: 300px; }
+  .photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 55%; display: block; }
+  .photo .pcap { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 10px; font-size: 14px; color: #fff;
+                 background: linear-gradient(transparent, rgba(0,0,0,.8)); }
+  /* col C */
+  .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .frame { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(.9); }
+  .frame i { position: absolute; left: 6px; top: 6px; font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: var(--orange);
+             display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; }
+  .caps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 13px; color: var(--muted); margin-top: 6px; text-align: center; }
+  .skills { margin-top: 12px; display: grid; gap: 6px; font-size: 15px; color: var(--muted); }
+  .skills b { color: var(--white); font-weight: 600; }
+  .skills em { font-style: normal; color: var(--orange); font-weight: 600; margin-right: 6px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { background: var(--card-2); border-radius: 12px; padding: 9px 12px; }
+  .stat b { font-family: Archivo, sans-serif; font-weight: 800; font-size: 28px; display: block; line-height: 1.05; }
+  .stat span { font-size: 13px; color: var(--muted); }
+  .result { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .result .todo { flex: 1; display: flex; gap: 18px; justify-content: center; align-items: center; }
+  .result .big { font-family: Archivo, sans-serif; font-weight: 900; font-size: 54px; color: var(--orange); }
+
+  /* outlook band */
+  .outlook { display: grid; grid-template-columns: 330px 1fr 120px; gap: 22px; align-items: center;
+             background: linear-gradient(90deg, rgba(255,122,26,.13), rgba(255,255,255,.035) 45%); border: 1px solid var(--line); border-radius: 18px; padding: 16px 22px; }
+  .outlook h2 { margin: 0 0 6px; }
+  .outlook p { font-size: 15px; }
+  .tasks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .task { background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .task .ic { font-size: 24px; line-height: 1; }
+  .task b { display: block; font-size: 15.5px; font-weight: 600; margin: 6px 0 2px; }
+  .task span { font-size: 13px; color: var(--muted); line-height: 1.3; display: block; }
+  .qr { height: 108px; font-size: 13px; }
+  .built { position: absolute; left: 52px; right: 52px; bottom: 10px; display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
+  .built b { color: var(--muted); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="poster">
+
+  <header>
+    <div class="brand">
+      <div class="logo">
+        <svg width="72" height="72" viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 30h32v8a14 14 0 0 1-14 14h-4A14 14 0 0 1 12 38z"/>
+          <path d="M44 34h3a6 6 0 0 1 0 12h-4"/>
+          <path d="M28 22c3-3 7-3 10 0"/>
+          <path d="M23 15c6-6 15-6 21 0"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="display">Tea<span>Mote</span></h1>
+        <div class="tagline">Wave or say it — <b>your robot makes the tea.</b></div>
+      </div>
+    </div>
+    <div class="event">
+      <div class="kicker">northstar × imec</div>
+      <div class="name display">Benelux Robotics Hackathon</div>
+      <div class="meta">Eindhoven · Dec 3–4, 2026<br><b>Team ODD</b> · Ruifang Zhang · Xie Yanzhen · Gou Guotao · Zhang Chenyu</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===== A: product ===== -->
+    <div class="col">
+      <div class="card moment">
+        <h2><span class="n">01</span>Tea, without getting up</h2>
+        <p>Across the room, or not even home? Open TeaMote, ask, and the arm by your cup makes it.</p>
+        <div class="for"><span>🧓 Elderly</span><span>♿ Limited mobility</span><span>🦯 Low vision</span></div>
+        <div>
+          <div class="strip">
+            <div class="frame"><img src="img/step1_scene.jpg" alt=""><i>1</i></div>
+            <div class="frame"><img src="img/step2_grab.jpg" alt=""><i>2</i></div>
+            <div class="frame"><img src="img/step3_carry.jpg" alt=""><i>3</i></div>
+            <div class="frame"><img src="img/step4_drop.jpg" alt=""><i>4</i></div>
+          </div>
+          <div class="caps"><span>Spot the cup</span><span>Grab a bag</span><span>Carry it over</span><span>Drop it in</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2><span class="n">02</span>Ask your way</h2>
+        <div class="ask">
+          <div class="g"><div class="ic">☝️</div><div><b>Black tea</b><span>One finger, held to the webcam</span></div></div>
+          <div class="g"><div class="ic">✌️</div><div><b>Black tea + one sugar</b><span>Two fingers</span></div></div>
+          <div class="g"><div class="ic">🎙️</div><div><b>“Green tea today, no sugar”</b><span>Voice only works too, no screen needed</span></div></div>
+          <div class="g"><div class="ic">👍</div><div><b>Confirm</b><span>Nothing moves before your OK</span></div></div>
+          <div class="g stop"><div class="ic">✋</div><div><b>Stop, anytime</b><span>Open palm halts the arm</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== B: agent ===== -->
+    <div class="col">
+      <div class="card" style="flex:1; display:flex; flex-direction:column; min-height:0;">
+        <h2><span class="n">03</span>How it works</h2>
+        <div class="pipe">
+          <div class="node"><div class="ic">📱</div><div><b>TeaMote app</b><span>Gestures + voice</span></div></div>
+          <div class="arr">➜</div>
+          <div class="node brain"><div class="ic">🧠</div><div><b>Claude Code harness</b><span>The agent: thinks, plans, checks</span></div></div>
+          <div class="arr">➜</div>
+          <div class="node"><div class="ic">🦾</div><div><b>VLA skills</b><span>Learned from our demos</span></div></div>
+          <div class="arr">➜</div>
+          <div class="node"><div class="ic">🍵</div><div><b>ElRobot</b><span>The arm</span></div></div>
+        </div>
+        <div class="loop-title">What the agent does for every drink</div>
+        <div class="steps">
+          <div class="step"><div class="top"><span class="k">1</span><b>Understand intent</b></div>
+            <p>Turns a gesture or a sentence into a goal.</p>
+            <q>✌️ → “black tea, one sugar”</q></div>
+          <div class="step"><div class="top"><span class="k">2</span><b>Look at the table</b></div>
+            <p>Top camera: where is the cup, is it empty? How many tea bags and sugar cubes are left, and where?</p>
+            <q>Cup on the right, empty.</q></div>
+          <div class="step"><div class="top"><span class="k">3</span><b>Check, then plan</b></div>
+            <p>Confirms everything it needs is there before moving.</p>
+            <q>2 black tea bags left, sugar in the box → tea bag → cup → sugar → cup</q></div>
+          <div class="step"><div class="top"><span class="k">4</span><b>Ask before acting</b></div>
+            <p>Says the plan out loud and waits for your 👍.</p>
+            <q>“Black tea with one sugar, cup on the right. OK?”</q></div>
+          <div class="step"><div class="top"><span class="k">5</span><b>Act, check every step</b></div>
+            <p>Runs one skill, then looks again: is the tea bag really in the cup?</p>
+            <q>Missed the grasp → retry once.</q></div>
+          <div class="step"><div class="top"><span class="k">6</span><b>Report, or recover</b></div>
+            <p>Tells you when it’s done, with a photo. If something goes wrong, explains and offers options.</p>
+            <q>“Your black tea is ready.” 📷</q></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== C: data + results ===== -->
+    <div class="col">
+      <div class="card">
+        <h2><span class="n">04</span>Taught by showing</h2>
+        <div class="photo"><img src="img/team_demo.jpg" alt="Team ODD teaching the arm with the leader arm"><div class="pcap">Leader arm in hand, the follower drops a tea bag in the cup.</div></div>
+        <div class="skills">
+          <div><em>Skill A</em><b>Take a tea bag out of the box</b> · 37 demos</div>
+          <div><em>Skill B</em><b>Put the tea bag into the cup</b> · 45 demos</div>
+        </div>
+        <div class="stats">
+          <div class="stat"><b>82</b><span>demonstrations</span></div>
+          <div class="stat"><b>25 min</b><span>robot data</span></div>
+          <div class="stat"><b>30°→1°</b><span>teleop error, fixed</span></div>
+        </div>
+      </div>
+      <div class="card result">
+        <h2><span class="n">05</span>Results</h2>
+        <div class="todo"><div class="big">N / M</div><div style="text-align:left;"><b>RESULT</b>teas made on the real arm</div></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===== outlook ===== -->
+  <section class="outlook">
+    <div>
+      <h2><span class="n">06</span>Beyond tea</h2>
+      <p>Same agent loop, new skills. A new task needs a few dozen demos, not a new system.</p>
+    </div>
+    <div class="tasks">
+      <div class="task"><div class="ic">☕</div><b>Coffee + hot water</b><span>Pour, stir, serve</span></div>
+      <div class="task"><div class="ic">🥣</div><b>Breakfast</b><span>Cereal, milk, a spoon</span></div>
+      <div class="task"><div class="ic">💊</div><b>Medicine reminder</b><span>Bring pills + water to someone at home</span></div>
+      <div class="task"><div class="ic">🍽️</div><b>Set the table</b><span>Plates, cups, cutlery</span></div>
+      <div class="task"><div class="ic">🧺</div><b>Tidy up</b><span>Put things back where they belong</span></div>
+      <div class="task"><div class="ic">🐱</div><b>Feed the pet</b><span>Even when you’re away</span></div>
+    </div>
+    <div class="todo qr"><div><b>QR</b>demo video</div></div>
+  </section>
+
+  <div class="built"><span>Built with <b>Claude Code</b> · <b>NormaCore Station</b> · <b>ElRobot</b> · <b>LeRobot / Hugging Face</b></span><span>github.com/[repo]</span></div>
+</div>
+</body>
+</html>
