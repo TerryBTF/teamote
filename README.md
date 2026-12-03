@@ -1,33 +1,32 @@
-# Embodied with North Star — Hackathon Team Repo
+# Embodied with North Star — Hackathon Repo
 
-Our team workspace for the **Embodied with North Star** hackathon: build a useful behaviour on a real
-**ElRobot** leader/follower arm pair, using NormaCore Station and/or LeRobot, with GPU support from Hugging Face.
+ElRobot leader/follower arm pair driven through NormaCore Station: hardware setup, teleoperation and data recording.
 
-> The final task, rules and judging are only announced at the opening briefing.
-> Until then this repo is about **preparation**; on the day it becomes our **build log**.
+## What's here
 
-## Repo map
-
-| Path | What goes there |
+| Path | Contents |
 |---|---|
-| [docs/00-briefing.md](docs/00-briefing.md) | Summary of the official participant briefing + all official links |
-| [docs/01-prep-checklist.md](docs/01-prep-checklist.md) | **Start here.** What every teammate should install / read / try before the event |
-| [docs/02-tech-stack.md](docs/02-tech-stack.md) | How ElRobot, Station, LeRobot and SmolVLA fit together; key commands |
-| [docs/03-event-playbook.md](docs/03-event-playbook.md) | Day-of plan: timeline, decision points, demo prep |
-| [docs/04-open-questions.md](docs/04-open-questions.md) | Things to ask the organisers / resolve at kickoff |
-| [team/roles.md](team/roles.md) | Who owns what |
-| [team/workflow.md](team/workflow.md) | How we use git, branches, and logs together |
-| [logs/](logs/) | Experiment log, failure log, decisions log (fill in during the event) |
-| `scripts/` | Helper scripts (e.g. `check_setup.sh` laptop sanity check) |
-| `configs/` | Station `station.yaml`, LeRobot configs, camera setups we actually used |
-| `src/` | Our code (controller, policy wrappers, agent glue) |
-| `data/` | **Git-ignored.** Local datasets / checkpoints. Share via HF Hub, not git |
+| [configs/hardware.md](configs/hardware.md) | **Start here.** Arm ports/serials, cameras, teleop command, recording + export workflow |
+| [configs/station.yaml](configs/station.yaml) | Station config in use (recording bus pinned to the follower) |
+| [configs/99-station-cameras.rules](configs/99-station-cameras.rules) | udev rule so Station can open the USB cameras |
+| [configs/teleop_offsets.json](configs/teleop_offsets.json) | Per-joint leader→follower angle offsets for this arm pair |
+| [src/teleop/](src/teleop/) | Teleop (fork of the norma-core example): angle mapping, offsets, gripper range — see [CHANGES.md](src/teleop/CHANGES.md) |
+| [scripts/episode_monitor.py](scripts/episode_monitor.py) | Live episode start / stillness / end while recording |
+| [scripts/teleop_diag.py](scripts/teleop_diag.py) | Lag/drift analysis, live or from Station history |
+| [scripts/teleop_align.py](scripts/teleop_align.py) | Per-joint leader/follower alignment snapshot |
+| [scripts/probe_buses.py](scripts/probe_buses.py) | Per-motor voltage / position / calibration dump |
+| [scripts/check_setup.sh](scripts/check_setup.sh) | Laptop sanity check (tools, serial devices, cameras) |
 
-## Quick status
+## Quick start
 
-- [ ] Everyone finished [prep checklist](docs/01-prep-checklist.md)
-- [ ] Roles assigned ([team/roles.md](team/roles.md))
-- [ ] Teleop working on the day
-- [ ] First dataset recorded
-- [ ] First policy / controller running on the follower
-- [ ] Demo video recorded
+```bash
+# 1. Station (web UI http://localhost:8889)
+cd ~/tools/station && ./station --web --tcp
+
+# 2. Teleop
+uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py \
+  python src/teleop/main.py --leader-server localhost --leader-bus 5B61034821 \
+  --follower-server localhost --follower-bus 5B61034577
+```
+
+Ctrl+C on teleop releases follower torque — hold the arm first. Datasets and checkpoints are git-ignored; share them via the HF Hub.
