@@ -69,14 +69,17 @@ class Camera:
         self.cap = cv2.VideoCapture(int(source) if str(source).isdigit() else source)
         if not self.cap.isOpened():
             raise RuntimeError(f"cannot open camera {source!r} (is Station holding it?)")
+        import threading
+        self.lock = threading.Lock()   # the agent's look() and the app's live view share the device
 
-    def jpeg(self) -> bytes:
-        for _ in range(3):           # flush stale buffered frames
-            self.cap.grab()
-        ok, frame = self.cap.read()
+    def jpeg(self, quality: int = 85, flush: int = 3) -> bytes:
+        with self.lock:
+            for _ in range(flush):       # flush stale buffered frames
+                self.cap.grab()
+            ok, frame = self.cap.read()
         if not ok:
             raise RuntimeError("camera read failed")
-        ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, 85])
+        ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, quality])
         return buf.tobytes()
 
 

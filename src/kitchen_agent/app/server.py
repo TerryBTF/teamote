@@ -190,14 +190,19 @@ class App:
                 self.robot = StationRobot()
             robot = self.robot
         if a.camera:
-            from ..perception import Camera, GeminiPerception
-            if not hasattr(self, "_cam"):
-                self._cam = Camera(a.camera)
-            return robot, GeminiPerception(self._cam, self.client, save_dir=run_dir)
+            from ..perception import GeminiPerception
+            return robot, GeminiPerception(self.camera(), self.client, save_dir=run_dir)
         if self.world is None:
             raise HTTPException(400, "--robot station needs --camera")
         from ..perception import SimPerception
         return robot, SimPerception(self.world)
+
+    def camera(self):
+        """The table camera, opened once and shared by look() and the live view."""
+        if not hasattr(self, "_cam"):
+            from ..perception import Camera
+            self._cam = Camera(self.args.camera)
+        return self._cam
 
     def stop(self):
         was_busy = self.busy
@@ -314,6 +319,17 @@ def build(args) -> FastAPI:
         except Exception as e:
             raise HTTPException(502, f"speech-to-text failed: {e}")
         return {"text": text}
+
+    @api.get("/api/kitchen.jpg")
+    def kitchen():
+        """Live table-camera frame for the page's "remote kitchen" view (polled a few times a second)."""
+        if not args.camera:
+            raise HTTPException(404, "no table camera (sim mode)")
+        try:
+            jpg = st.camera().jpeg(quality=70, flush=0)
+        except Exception as e:
+            raise HTTPException(503, str(e))
+        return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @api.get("/api/audio/{aid}")
     def audio(aid: str):

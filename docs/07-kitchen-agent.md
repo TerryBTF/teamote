@@ -66,11 +66,18 @@ starts the dialog, then "green" / "the black one" / "two" / "no sugar" / "cancel
 ("green tea with two sugars") skips the dialog and goes straight to the agent. The confirm step is the
 agent's own `ask_confirm()` after `look()`, so it reflects what the camera sees.
 
+Page (TeaMote branding, dark): robot avatar with live subtitles; big webcam with hand skeleton and a hold-to-select
+ring; order card with big tiles; a mug illustration that fills as items land (from look() and place_into results);
+⚡ "change detected" (mug not empty, item out, mug missing/tipped, failed grasp) in the agent timeline; a receipt
+card when the run ends; EN/中文 toggle (UI only — robot speech is still English); sound effects; **D** shows the
+debug bar (planner/robot mode, sim scenario dropdown, warnings). With `--camera`, the Kitchen card also shows the
+live table camera (`/api/kitchen.jpg`, shared with look() through a lock).
+
 Voice: click **🎙 Talk** (or hold Space), speak, release → ElevenLabs speech-to-text → it becomes a request,
 or "yes"/"no" when the robot is asking, or "stop". Typing works the same way.
 Robot speech: ElevenLabs voice if `ELEVENLABS_API_KEY` is set, otherwise the browser's built-in voice.
 The page shows the conversation, what the robot sees (latest scene + camera frame) and every tool call.
-The sim scenario dropdown switches the simulated kitchen between "changes" for rehearsing.
+The sim scenario dropdown (press D) switches the simulated kitchen between "changes" for rehearsing.
 
 Notes: the gesture model runs in the browser (needs internet once to load MediaPipe from jsDelivr).
 Webcam/mic only work on `localhost` or HTTPS, hence `--https` (self-signed: click through the browser warning once).
