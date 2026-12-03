@@ -17,6 +17,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 import numpy as np
@@ -35,6 +36,9 @@ class VLARequest:
     frame_id: Optional[str]
     camera: str = "table"
     max_duration_s: float = 60.0
+    log_dir: Optional[Path] = None
+    """Per-call trace folder (logs/<run>/vla/<call_id>/). Write your own debug output here:
+    per-step frames, actions, joint states, etc. None if tracing is off."""
 
     @property
     def target_xy_normalized(self) -> tuple[float, float]:

@@ -52,16 +52,25 @@ class Voice:
         )
         return (res.text or "").strip()
 
-    def listen(self) -> str:
-        return self.transcribe(self.record())
-
     # ---- output ----------------------------------------------------------
-    def speak(self, text: str) -> None:
-        if not text.strip():
-            return
+    def synthesize(self, text: str) -> bytes:
+        """Text -> raw 16-bit mono PCM at TTS_RATE."""
         stream = self.client.text_to_speech.convert(
             text=text, voice_id=self.voice_id, model_id=self.tts_model, output_format=f"pcm_{TTS_RATE}"
         )
-        pcm = b"".join(stream)
+        return b"".join(stream)
+
+    @staticmethod
+    def play(pcm: bytes) -> None:
         sd.play(np.frombuffer(pcm, dtype=np.int16), TTS_RATE)
         sd.wait()
+
+
+def pcm_to_wav(pcm: bytes, rate: int = TTS_RATE) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()

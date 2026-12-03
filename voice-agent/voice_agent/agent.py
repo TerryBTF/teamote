@@ -8,8 +8,13 @@ from claude_agent_sdk import (
     ClaudeSDKClient,
     ResultMessage,
     TextBlock,
+    ThinkingBlock,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
 )
+
+from .trace import RunLog
 
 SYSTEM_PROMPT = """\
 You control a robot arm (ElRobot, 7-DoF + gripper) through voice. The user speaks; your reply is
@@ -41,9 +46,12 @@ BUILTIN_TOOLS = [
 
 
 class RobotAgent:
-    def __init__(self, robot_server, robot_tool_names: list[str], model: str, cwd: str | None = None):
+    def __init__(self, robot_server, robot_tool_names: list[str], model: str, log: RunLog, cwd: str | None = None):
+        self.log = log
         self.options = ClaudeAgentOptions(
             model=model,
+            # "summarized" returns readable reasoning text (default on Opus 5.5 is "omitted" = empty)
+            thinking={"type": "adaptive", "display": "summarized"},
             system_prompt=SYSTEM_PROMPT,
             mcp_servers={"robot": robot_server},
             allowed_tools=robot_tool_names,      # auto-approve robot tools
@@ -63,22 +71,47 @@ class RobotAgent:
         await self.client.disconnect()
 
     async def ask(self, text: str) -> str:
-        """Send one user utterance; returns Claude's final spoken reply. Keeps conversation context."""
+        """Send one user utterance; returns Claude's final spoken reply. Keeps conversation context.
+        Logs thinking, text, tool calls, tool results and the final result to the RunLog."""
+        log = self.log
         await self.client.query(text)
         last_text = ""
         async for msg in self.client.receive_response():
             if isinstance(msg, AssistantMessage):
                 for block in msg.content:
-                    if isinstance(block, TextBlock) and block.text.strip():
+                    if isinstance(block, ThinkingBlock):
+                        if block.thinking.strip():
+                            log.event("claude_thinking", text=block.thinking)
+                    elif isinstance(block, TextBlock) and block.text.strip():
                         last_text = block.text.strip()
+                        log.event("claude_text", text=block.text)
                     elif isinstance(block, ToolUseBlock):
                         print(f"  🔧 {block.name} {block.input}")
+                        log.event("tool_call", tool_use_id=block.id, name=block.name, input=block.input)
+            elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
+                for block in msg.content:
+                    if isinstance(block, ToolResultBlock):
+                        log.event("tool_result", tool_use_id=block.tool_use_id,
+                                  is_error=block.is_error, content=_strip_images(block.content))
             elif isinstance(msg, ResultMessage):
                 if msg.is_error:
                     print(f"  ⚠️  result error: {msg.subtype}")
                 if msg.result:
                     last_text = msg.result.strip()
+                log.event("claude_result", subtype=msg.subtype, is_error=msg.is_error, num_turns=msg.num_turns,
+                          duration_ms=msg.duration_ms, cost_usd=msg.total_cost_usd, usage=msg.usage,
+                          session_id=msg.session_id)
         return last_text
 
     async def interrupt(self) -> None:
         await self.client.interrupt()
+
+
+def _strip_images(content):
+    """Tool result content without base64 image payloads (the JPEGs are already in logs/<run>/camera/)."""
+    if not isinstance(content, list):
+        return content
+    return [
+        {"type": "image", "omitted": True} if isinstance(c, dict) and c.get("type") == "image" else c
+        for c in content
+    ]

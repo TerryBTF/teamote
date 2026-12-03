@@ -21,6 +21,22 @@ uv run voice-agent            # 语音模式：Enter 开始说话，Enter 结束
 
 macOS 第一次运行会请求摄像头和麦克风权限，授权给终端即可。
 
+## Trace 日志
+
+每次启动程序会新建一个 `logs/<YYYYmmdd-HHMMSS>/` 文件夹（已 gitignore，可以用 `--log-dir` 或 `TRACE_DIR` 改位置）：
+
+```
+logs/20261203-142526/
+├── trace.md          # 人能看的时间线，图片直接内嵌（VS Code 里 Markdown 预览打开）
+├── events.jsonl      # 每个事件一行 JSON，方便写脚本分析
+├── camera/           # 每次 camera_capture 拍的图：t001_<frame_id>.jpg
+├── audio/            # t001_user.wav（麦克风原声）、t001_reply.wav（TTS 输出）
+└── vla/t001_ab12cd/  # 每次 vla_execute：request.jpg（标出抓取点）、request.json、result.json
+                      # 你的 VLAPolicy 也可以往 req.log_dir 里写每一步的图/动作
+```
+
+记录的事件：用户语音和转写（含 STT 延迟）、Claude 的 thinking 摘要、Claude 的回复、每次工具调用的参数和返回、每轮的 token 用量和费用、TTS 文本和延迟、VLA 请求和结果、错误。`claude_result` 里有 `session_id`，Claude Code 自己的完整 transcript 在 `~/.claude/projects/` 下对应的 `<session_id>.jsonl`。
+
 ## 你要实现的：VLA policy
 
 见 `voice_agent/vla_policy.py`。继承 `VLAPolicy`，实现 `execute()`：
@@ -40,6 +56,7 @@ class SmolVLAPolicy(VLAPolicy):
         # req.image_size / req.frame Claude 指点时看到的那一帧（BGR）
         # get_frame()                取一帧新图（同一相机、同样缩放）
         # should_stop()              Ctrl+C 或退出时变为 True，必须检查
+        # req.log_dir                这次调用的日志目录，可以存每一步的帧和动作
         ...
         return VLAResult(True, "grasped the red cup")
 
@@ -65,6 +82,7 @@ class SmolVLAPolicy(VLAPolicy):
 | `camera.py` | OpenCV 取帧，宽度缩到 ≤1024，按 frame_id 缓存最近 20 帧 |
 | `voice.py` | ElevenLabs Scribe STT + TTS（PCM 直接播放，不依赖 ffmpeg） |
 | `vla_policy.py` | `VLAPolicy` 接口和 `DummyVLAPolicy` |
+| `trace.py` | `RunLog`：每次运行的日志目录、events.jsonl、trace.md |
 
 ## 为什么用进程内 MCP（不是独立 MCP server，也不是自己写 function call 循环）
 
