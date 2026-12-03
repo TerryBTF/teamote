@@ -34,8 +34,8 @@ NORMA_CORE="${NORMA_CORE:-$HOME/norma-core}"
 echo "== Serial / USB"
 if [ "$(uname -s)" = "Linux" ]; then
   id -nG | grep -qw dialout && ok "user in dialout group" || warn "not in dialout: sudo usermod -a -G dialout \$USER, then re-login"
-  ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null || echo "  (no serial devices plugged in)"
-  ls /dev/video* 2>/dev/null || echo "  (no cameras found)"
+  ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null | grep . || echo "  (no serial devices plugged in)"
+  ls /dev/video* 2>/dev/null | grep . || echo "  (no cameras found)"
 else
   ls /dev/tty.usbmodem* 2>/dev/null || echo "  (no serial devices plugged in)"
 fi
