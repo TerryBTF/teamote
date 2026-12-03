@@ -1,0 +1,84 @@
+"""Claude Agent SDK (Claude Code as a library) session with only the robot tools enabled."""
+
+from __future__ import annotations
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ResultMessage,
+    TextBlock,
+    ToolUseBlock,
+)
+
+SYSTEM_PROMPT = """\
+You control a robot arm (ElRobot, 7-DoF + gripper) through voice. The user speaks; your reply is
+read aloud by text-to-speech.
+
+Tools:
+- camera_capture: look at the table. Returns an image, its frame_id and its size.
+- vla_execute(instruction, x, y, frame_id): run the manipulation policy. (x, y) is the grasp point
+  in pixels of that frame (origin top-left, x right, y down).
+
+How to work:
+1. For any request about objects or the scene, call camera_capture first. Never guess the scene.
+2. To grab/move something: locate the object in the latest frame, pick the grasp point at the
+   centre of the graspable part, then call vla_execute with a short, concrete instruction and that
+   frame_id.
+3. After vla_execute, call camera_capture again and check whether it actually worked. Retry at most
+   once with a corrected point; otherwise tell the user what went wrong.
+4. If the request is ambiguous (several matching objects) or unsafe, ask instead of acting.
+
+Reply style: spoken language, 1-3 short sentences, no markdown, no lists, no coordinates unless
+asked. Answer in the user's language.
+"""
+
+# Claude Code built-ins we don't want the voice agent to use.
+BUILTIN_TOOLS = [
+    "Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit",
+    "WebFetch", "WebSearch", "Task", "TodoWrite",
+]
+
+
+class RobotAgent:
+    def __init__(self, robot_server, robot_tool_names: list[str], model: str, cwd: str | None = None):
+        self.options = ClaudeAgentOptions(
+            model=model,
+            system_prompt=SYSTEM_PROMPT,
+            mcp_servers={"robot": robot_server},
+            allowed_tools=robot_tool_names,      # auto-approve robot tools
+            disallowed_tools=BUILTIN_TOOLS,       # remove built-ins from context
+            setting_sources=[],                   # ignore user/project CLAUDE.md & settings
+            max_turns=12,
+            cwd=cwd,
+            env={"MCP_TOOL_TIMEOUT": "300000"},   # VLA runs can take a while (ms)
+        )
+        self.client = ClaudeSDKClient(options=self.options)
+
+    async def __aenter__(self):
+        await self.client.connect()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.client.disconnect()
+
+    async def ask(self, text: str) -> str:
+        """Send one user utterance; returns Claude's final spoken reply. Keeps conversation context."""
+        await self.client.query(text)
+        last_text = ""
+        async for msg in self.client.receive_response():
+            if isinstance(msg, AssistantMessage):
+                for block in msg.content:
+                    if isinstance(block, TextBlock) and block.text.strip():
+                        last_text = block.text.strip()
+                    elif isinstance(block, ToolUseBlock):
+                        print(f"  🔧 {block.name} {block.input}")
+            elif isinstance(msg, ResultMessage):
+                if msg.is_error:
+                    print(f"  ⚠️  result error: {msg.subtype}")
+                if msg.result:
+                    last_text = msg.result.strip()
+        return last_text
+
+    async def interrupt(self) -> None:
+        await self.client.interrupt()

@@ -1,0 +1,74 @@
+# voice_agent: 语音 → Claude → camera / VLA policy
+
+```
+ 语音输入 ──► ElevenLabs STT ──text──► Claude (Agent SDK = Claude Code 当库用)
+ 语音输出 ◄── ElevenLabs TTS ◄─text──┘     │  进程内 MCP 工具
+                                          ├─ camera_capture()            → image + frame_id + size
+                                          └─ vla_execute(instruction,x,y,frame_id) → {success, message}
+```
+
+一个 Python 进程跑完全部流程。工具用 `create_sdk_mcp_server` 注册，属于进程内 MCP：不用另起 MCP server 进程，也不走 stdio。对 Claude 来说它们就是 MCP 工具，对你来说就是普通 async 函数。
+
+## 运行
+
+```bash
+cd voice-agent
+cp .env.example .env          # 填 ELEVENLABS_API_KEY；Claude 用已登录的 claude CLI 或 ANTHROPIC_API_KEY
+uv sync --python 3.12
+uv run voice-agent --text     # 先用键盘测：Claude + camera + DummyVLAPolicy
+uv run voice-agent            # 语音模式：Enter 开始说话，Enter 结束
+```
+
+macOS 第一次运行会请求摄像头和麦克风权限，授权给终端即可。
+
+## 你要实现的：VLA policy
+
+见 `voice_agent/vla_policy.py`。继承 `VLAPolicy`，实现 `execute()`：
+
+```python
+# my_policy.py
+from voice_agent.vla_policy import VLAPolicy, VLARequest, VLAResult
+
+class SmolVLAPolicy(VLAPolicy):
+    def load(self):
+        ...  # 加载权重、连接 Station
+
+    def execute(self, req: VLARequest, get_frame, should_stop) -> VLAResult:
+        # req.instruction            Claude 写的指令，例如 "pick up the red cup"
+        # req.target_xy              抓取点像素坐标 (x, y)，坐标系是 req.frame
+        # req.target_xy_normalized   归一化到 0..1
+        # req.image_size / req.frame Claude 指点时看到的那一帧（BGR）
+        # get_frame()                取一帧新图（同一相机、同样缩放）
+        # should_stop()              Ctrl+C 或退出时变为 True，必须检查
+        ...
+        return VLAResult(True, "grasped the red cup")
+
+    def shutdown(self):
+        ...  # 保持或回到 home 位，不要直接断扭矩让手臂掉下来
+```
+
+然后在 `.env` 里设置 `VLA_POLICY=my_policy:SmolVLAPolicy`。这个模块要能被 import：放在本目录下，或者设好 `PYTHONPATH`。
+
+约定：
+- `execute` 在 worker 线程里运行，可以阻塞。同一时间只会有一个 `execute` 在跑（基类负责串行化）。
+- 抛出的异常会被捕获，变成 `success=False` 的结果返回给 Claude，不会让程序崩掉。
+- `message` 会原样给 Claude 读，写清楚失败原因（比如 "gripper closed on nothing"），Claude 才能决定要不要重试。
+- 安全限位（`--max-delta-ticks`、电流阈值）在你发 Station 指令的地方保留。
+
+## 文件
+
+| 文件 | 内容 |
+|---|---|
+| `main.py` | 主循环：listen → agent.ask → speak |
+| `agent.py` | `ClaudeSDKClient` 会话、system prompt；禁用 Bash/Read 等内置工具 |
+| `tools.py` | `camera_capture` / `vla_execute` 两个 MCP 工具 |
+| `camera.py` | OpenCV 取帧，宽度缩到 ≤1024，按 frame_id 缓存最近 20 帧 |
+| `voice.py` | ElevenLabs Scribe STT + TTS（PCM 直接播放，不依赖 ffmpeg） |
+| `vla_policy.py` | `VLAPolicy` 接口和 `DummyVLAPolicy` |
+
+## 为什么用进程内 MCP（不是独立 MCP server，也不是自己写 function call 循环）
+
+- Agent SDK 的 MCP 工具就是 Claude Code 自己的工具调用机制，比较稳定。图像结果、多轮上下文、工具循环都由 SDK 处理。
+- 进程内不用管子进程和 stdio，相机句柄和 policy 对象可以直接共享，Ctrl+C 时也能直接停 policy。
+- 如果以后想换成直接调 Messages API（延迟更低、少一层 CLI），`tools.py` 里的两个函数体可以原样搬过去。
+- 模型通过 `CLAUDE_MODEL` 配置，默认 `claude-opus-5-5`。语音场景嫌慢可以换成 `claude-sonnet-5-5`。
