@@ -4,3 +4,4 @@
 # Add a line per new camera (lsusb shows vendor:product).
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2c7f", ATTR{idProduct}=="4a60", MODE="0666", TAG+="uaccess"
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1e45", ATTR{idProduct}=="0209", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="145f", ATTR{idProduct}=="02aa", MODE="0666", TAG+="uaccess"

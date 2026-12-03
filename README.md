@@ -11,7 +11,8 @@ ElRobot leader/follower arm pair driven through NormaCore Station: hardware setu
 | [configs/99-station-cameras.rules](configs/99-station-cameras.rules) | udev rule so Station can open the USB cameras |
 | [configs/teleop_offsets.json](configs/teleop_offsets.json) | Per-joint leader→follower angle offsets for this arm pair |
 | [src/teleop/](src/teleop/) | Teleop (fork of the norma-core example): angle mapping, offsets, gripper range — see [CHANGES.md](src/teleop/CHANGES.md) |
-| [scripts/episode_monitor.py](scripts/episode_monitor.py) | Live episode start / stillness / end while recording |
+| [scripts/record_episodes.py](scripts/record_episodes.py) | **Recording.** SPACE starts/ends each episode, `q` exports to `~/datasets/<name>.parquet` + mp4; warns if Station stops recording |
+| [scripts/episode_monitor.py](scripts/episode_monitor.py) | Live episode start / stillness / end while recording (time-based splitting) |
 | [scripts/teleop_diag.py](scripts/teleop_diag.py) | Lag/drift analysis, live or from Station history |
 | [scripts/teleop_align.py](scripts/teleop_align.py) | Per-joint leader/follower alignment snapshot |
 | [scripts/probe_buses.py](scripts/probe_buses.py) | Per-motor voltage / position / calibration dump |

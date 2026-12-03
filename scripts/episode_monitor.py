@@ -38,6 +38,64 @@ FRAME_GAP_S = 0.5  # gaps are judged on our own sampling, so only real stream st
 GREEN, YELLOW, RED, CYAN, BOLD, RESET = "\033[32m", "\033[33m", "\033[31m", "\033[36m", "\033[1m", "\033[0m"
 logger = logging.getLogger("episode-monitor")
 
+STATION_LOG = Path(os.environ.get("STATION_LOG", Path.home() / "tools/station/run.log"))
+
+
+class RecorderHealth:
+    """Reads Station's normvla 'Frame stats (last 100 frames)' lines (every ~10 s) from its log.
+
+    Station silently skips every frame when a camera reconnects (it keeps waiting on the old stream);
+    only a Station restart fixes it. This surfaces that while you record.
+    """
+
+    def __init__(self, path: Path):
+        import re
+        self.re = re.compile(r"processed=(\d+), skipped=(\d+).*?reasons: (.*?); max_diffs")
+        self.path = path
+        self.pos = path.stat().st_size if path.exists() else 0
+        self.last = None          # (processed, skipped, unexplained, no_torque)
+        self.last_time = 0.0
+
+    def poll(self):
+        if not self.path.exists():
+            return
+        size = self.path.stat().st_size
+        if size < self.pos:       # log rotated / Station restarted
+            self.pos = 0
+        with open(self.path, "r", errors="replace") as f:
+            f.seek(self.pos)
+            chunk = f.read()
+            self.pos = f.tell()
+        for line in chunk.splitlines():
+            m = self.re.search(line)
+            if not m:
+                continue
+            processed, skipped = int(m.group(1)), int(m.group(2))
+            reasons = dict(kv.split("=") for kv in m.group(3).split(", ") if "=" in kv)
+            listed = sum(int(v) for v in reasons.values())
+            no_torque = int(reasons.get("no_torque", 0))
+            # skips the log line does not name = camera stream unavailable (stale after a reconnect)
+            self.last = (processed, skipped, skipped - listed, no_torque)
+            self.last_time = time.monotonic()
+
+    def status(self, torque_on: bool):
+        """-> (ok: bool | None, text)"""
+        if self.last is None:
+            return None, "recorder: waiting for Station stats (~10 s)"
+        processed, skipped, unexplained, no_torque = self.last
+        age = time.monotonic() - self.last_time
+        if age > 30:
+            return False, f"recorder: no stats for {age:.0f}s — is Station running?"
+        real_skips = skipped - no_torque
+        if torque_on and processed == 0 and real_skips > 0:
+            why = "camera stream lost — RESTART STATION" if unexplained else "all frames skipped"
+            return False, f"RECORDING BROKEN: {why} (0/100 frames recorded)"
+        if torque_on and real_skips > 20:
+            return False, f"recorder skipping {real_skips}/100 frames"
+        if processed == 0:
+            return None, "recorder idle (follower torque off)"
+        return True, f"recording ok ({processed}/100 frames)"
+
 
 def follower_goals(state, serial):
     for bus in state.get_buses() or []:
@@ -66,6 +124,8 @@ async def main(args):
     ep_index = 0
     saved = 0
     last_print = 0.0
+    health = RecorderHealth(STATION_LOG)
+    last_alert = 0.0
     last_sample = None
 
     print(f"{BOLD}Episode monitor{RESET}  follower={args.bus}  duration={args.duration}s  "
@@ -123,6 +183,8 @@ async def main(args):
 
         if now - last_print >= 0.2:
             last_print = now
+            health.poll()
+            ok, htxt = health.status(torque_on)
             if not torque_on:
                 line = f"{RED}follower torque OFF — teleop not running, nothing is recorded{RESET}"
             elif ep_start is None:
@@ -136,6 +198,11 @@ async def main(args):
                 tail = (f"min time left {need:4.1f}s" if need > 0
                         else f"{BOLD}time reached — hold still {max(0.0, STILL_S - still):.1f}s more to end{RESET}")
                 line = (f"{BOLD}REC #{ep_index}{RESET}  {elapsed:5.1f}s  {state_txt}  cmds={commands:4d}  {tail}")
+            hcol = GREEN if ok else (RED + BOLD if ok is False else YELLOW)
+            line += f"  | {hcol}{htxt}{RESET}"
+            if ok is False and now - last_alert > 5:
+                last_alert = now
+                print(f"\a\n{RED}{BOLD}!! {htxt}{RESET}")
             sys.stdout.write("\r\033[K" + line)
             sys.stdout.flush()
 

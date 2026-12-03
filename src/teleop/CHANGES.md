@@ -15,3 +15,6 @@ within ~1° (M7 18°→30°, M5 2°→9° depending on pose) — the drift was t
   held (measured), mapped to the follower's full calibrated arc. CLI override: `--gripper-leader-range CLOSED OPEN`.
 - Offsets: `--capture-offsets leader|follower|both` writes `configs/teleop_offsets.json`
   (two-step: pose leader → capture, pose follower to match → capture).
+- `mirror.py`: no longer skips a motor just because it already sits within the deadband of its goal — the
+  servo's goal register must also match. After torque-on the register can hold a stale value (seen: M7 = 0),
+  which was recorded into datasets as goal/goal_norm (goal_norm 20.99) until the leader moved that joint.

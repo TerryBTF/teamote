@@ -218,10 +218,11 @@ def compute_motor_command(
 
     distance = shortest_distance(follower.present_position, goal_position, config)
 
-    # Already close enough — don't send anything.
-    if distance <= config.deadband:
-        return None
-    if abs(follower.target_position - goal_position) <= config.deadband:
+    # Already close enough — don't send anything. But only trust "close enough"
+    # if the servo's goal register agrees: right after torque-on it can still hold
+    # a stale value (e.g. 0) while the motor happens to sit near the goal, and
+    # that stale goal ends up in the recorded dataset (goal / goal_norm).
+    if shortest_distance(follower.target_position, goal_position, config) <= config.deadband:
         return None
 
     cmd = MotorCommand(motor_id=motor_id, goal=goal_position)
