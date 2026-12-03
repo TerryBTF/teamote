@@ -21,6 +21,17 @@ uv run voice-agent            # 语音模式：Enter 开始说话，Enter 结束
 
 macOS 第一次运行会请求摄像头和麦克风权限，授权给终端即可。
 
+## 相机来源：数据集模式（默认）
+
+不接机器人也能测。`CAMERA_SOURCE=dataset` 时，`camera_capture` 会从 HF 数据集 `FN8211/Hackthon-OOD` 的 `observation.images.third_person` 里随机抽一帧（第一次用到某个 episode 时自动下载，之后走缓存）。
+
+- 原图 224×224，放大到 672×672 后给 Claude 看。Claude 在 672 的图上给坐标，`vla_execute` 自动换算回 224 的原图坐标交给 policy（`req.target_xy`），日志里两种坐标都有。
+- 同一轮对话里场景固定，用户每说一句新话才换一个新场景。
+- `DATASET_FRAME_MODE=start` 只从每个 episode 开头几帧抽（机械臂还没挡住茶包），`random` 是任意一帧。
+- 接真摄像头：`CAMERA_SOURCE=webcam` 或 `--camera-source webcam`。
+
+场景说明写在 `agent.py` 的 `SCENE_PROMPT` 里：右边纸盒里有绿茶和红茶两包，抓取点是标签最顶上的 "ah" logo 中心。
+
 ## Trace 日志
 
 每次启动程序会新建一个 `logs/<YYYYmmdd-HHMMSS>/` 文件夹（已 gitignore，可以用 `--log-dir` 或 `TRACE_DIR` 改位置）：
@@ -77,9 +88,9 @@ class SmolVLAPolicy(VLAPolicy):
 | 文件 | 内容 |
 |---|---|
 | `main.py` | 主循环：listen → agent.ask → speak |
-| `agent.py` | `ClaudeSDKClient` 会话、system prompt；禁用 Bash/Read 等内置工具 |
+| `agent.py` | `ClaudeSDKClient` 会话、system prompt 和场景说明（`SCENE_PROMPT`）；禁用 Bash/Read 等内置工具 |
 | `tools.py` | `camera_capture` / `vla_execute` 两个 MCP 工具 |
-| `camera.py` | OpenCV 取帧，宽度缩到 ≤1024，按 frame_id 缓存最近 20 帧 |
+| `camera.py` | `Camera`（摄像头）和 `DatasetCamera`（从 HF 数据集随机抽帧），按 frame_id 缓存最近 20 帧 |
 | `voice.py` | ElevenLabs Scribe STT + TTS（PCM 直接播放，不依赖 ffmpeg） |
 | `vla_policy.py` | `VLAPolicy` 接口和 `DummyVLAPolicy` |
 | `trace.py` | `RunLog`：每次运行的日志目录、events.jsonl、trace.md |

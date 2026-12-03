@@ -35,7 +35,25 @@ How to work:
 4. If the request is ambiguous (several matching objects) or unsafe, ask instead of acting.
 
 Reply style: spoken language, 1-3 short sentences, no markdown, no lists, no coordinates unless
-asked. Answer in the user's language.
+asked. Always reply in the same language the user used (Chinese in, Chinese out).
+"""
+
+SCENE_PROMPT = """\
+
+Scene (third-person camera looking at the table; the robot arm is on the left side of the image):
+- On the right there is an open cardboard box. Two tea packets stand upright in it, side by side:
+  * green tea (绿茶): its label shows a green tea leaf;
+  * black tea (红茶 / 黑茶): its label shows dark brown/black tea leaves.
+  Their left/right order changes between scenes, so always decide which is which from the image,
+  never from position alone.
+- A white mug and a paper cup are usually on the table too. They are not grasp targets unless the
+  user asks for them.
+
+Grasp point for a tea packet: each packet has a white label with a small round "ah" logo at its
+very top. The (x, y) you give to vla_execute must be the centre of that "ah" logo at the top of
+the requested packet's label, not the middle of the packet or the leaf picture.
+If the requested packet or its "ah" logo is not visible (e.g. hidden by the arm), say so instead
+of guessing.
 """
 
 # Claude Code built-ins we don't want the voice agent to use.
@@ -52,14 +70,17 @@ class RobotAgent:
             model=model,
             # "summarized" returns readable reasoning text (default on Opus 5.5 is "omitted" = empty)
             thinking={"type": "adaptive", "display": "summarized"},
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=SYSTEM_PROMPT + SCENE_PROMPT,
             mcp_servers={"robot": robot_server},
             allowed_tools=robot_tool_names,      # auto-approve robot tools
             disallowed_tools=BUILTIN_TOOLS,       # remove built-ins from context
             setting_sources=[],                   # ignore user/project CLAUDE.md & settings
             max_turns=12,
             cwd=cwd,
-            env={"MCP_TOOL_TIMEOUT": "300000"},   # VLA runs can take a while (ms)
+            env={
+                "MCP_TOOL_TIMEOUT": "300000",      # VLA runs can take a while (ms)
+                "ENABLE_TOOL_SEARCH": "false",     # load robot tools up front (saves a round trip)
+            },
         )
         self.client = ClaudeSDKClient(options=self.options)
 

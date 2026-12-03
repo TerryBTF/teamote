@@ -36,7 +36,7 @@ def _text(s: str, is_error: bool = False) -> dict[str, Any]:
 def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_duration_s: float = 60.0):
     @tool(
         "camera_capture",
-        "Capture the current frame from the table camera. Returns the image plus its frame_id and "
+        "Capture the current frame from the camera. Returns the image plus its frame_id and "
         "size. Pixel coordinates: origin top-left, x to the right, y down.",
         {"type": "object", "properties": {}},
     )
@@ -46,9 +46,10 @@ def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_durat
         except Exception as e:
             log.event("error", source="camera_capture", error=str(e))
             return _text(f"camera error: {e}", is_error=True)
-        w, h = f.size
-        img_path = log.save_image(f.image, "camera", f"t{log.turn:03d}_{f.frame_id}.jpg")
-        log.event("camera_capture", frame_id=f.frame_id, size=[w, h], camera=camera.name, image=img_path)
+        w, h = f.display_size
+        img_path = log.save_image(f.display_image, "camera", f"t{log.turn:03d}_{f.frame_id}.jpg")
+        log.event("camera_capture", frame_id=f.frame_id, size=[w, h], native_size=list(f.size),
+                  camera=camera.name, image=img_path, **f.meta)
         return {
             "content": [
                 {"type": "text", "text": f"frame_id={f.frame_id} size={w}x{h} camera={camera.name}"},
@@ -77,7 +78,7 @@ def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_durat
         if frame is None:
             log.event("error", source="vla_execute", error="no frame", args=args)
             return _text("no frame captured yet (or unknown frame_id); call camera_capture first", True)
-        w, h = frame.size
+        w, h = frame.display_size  # Claude points in the (possibly upscaled) image it was shown
         x, y = int(args["x"]), int(args["y"])
         if not (0 <= x < w and 0 <= y < h):
             log.event("error", source="vla_execute", error="point outside frame", args=args, size=[w, h])
@@ -85,21 +86,24 @@ def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_durat
 
         call_id = f"t{log.turn:03d}_{uuid.uuid4().hex[:6]}"
         call_dir = log.path("vla", call_id, ".keep").parent
+        nx, ny = frame.to_native(x, y)  # policy works on the native frame
         req = VLARequest(
             instruction=str(args["instruction"]),
-            target_xy=(x, y),
-            image_size=(w, h),
+            target_xy=(nx, ny),
+            image_size=frame.size,
             frame=frame.image,
             frame_id=frame.frame_id,
             camera=camera.name,
             max_duration_s=max_duration_s,
             log_dir=call_dir,
         )
-        annotated = log.save_image(annotate_point(frame.image, (x, y), req.instruction), "vla", call_id, "request.jpg")
+        annotated = log.save_image(annotate_point(frame.display_image, (x, y), req.instruction), "vla", call_id, "request.jpg")
         req_meta = {k: v for k, v in asdict(req).items() if k not in ("frame", "log_dir")}
         log.save_bytes(json.dumps(req_meta, ensure_ascii=False, indent=2).encode(), "vla", call_id, "request.json")
-        log.event("vla_request", call_id=call_id, policy=type(policy).__name__, annotated_image=annotated, **req_meta)
-        print(f"  🤖 vla_execute: {req.instruction!r} @ ({x},{y}) frame={frame.frame_id} log={call_id}")
+        log.event("vla_request", call_id=call_id, policy=type(policy).__name__, annotated_image=annotated,
+                  display_xy=[x, y], **req_meta)
+        print(f"  🤖 vla_execute: {req.instruction!r} @ display ({x},{y}) -> native ({nx},{ny}) "
+              f"frame={frame.frame_id} log={call_id}")
 
         res = await asyncio.to_thread(policy.run, req, camera.read)
 

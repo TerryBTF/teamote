@@ -16,7 +16,7 @@ import time
 from dotenv import load_dotenv
 
 from .agent import RobotAgent
-from .camera import Camera
+from .camera import Camera, DatasetCamera
 from .tools import build_robot_server
 from .trace import RunLog
 from .vla_policy import load_policy
@@ -51,7 +51,17 @@ async def run(args: argparse.Namespace) -> None:
     log = RunLog(args.log_dir)
     print(f"📁 trace: {log.dir}")
 
-    camera = Camera(index=args.camera, max_width=int(os.getenv("CAMERA_MAX_WIDTH", "1024")))
+    if args.camera_source == "dataset":
+        camera = DatasetCamera(
+            repo_id=os.getenv("DATASET_REPO", "FN8211/Hackthon-OOD"),
+            image_key=os.getenv("DATASET_IMAGE_KEY", "observation.images.third_person"),
+            display_size=int(os.getenv("DATASET_DISPLAY_SIZE", "672")),
+            frame_mode=os.getenv("DATASET_FRAME_MODE", "random"),
+        )
+        print(f"Camera: {camera.frame_mode} frames from {camera.repo_id} [{camera.image_key}]")
+    else:
+        camera = Camera(index=args.camera, max_width=int(os.getenv("CAMERA_MAX_WIDTH", "1024")))
+        print(f"Camera: webcam {args.camera}")
     policy = load_policy(os.getenv("VLA_POLICY"))
     policy.load()
     model = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
@@ -69,7 +79,8 @@ async def run(args: argparse.Namespace) -> None:
             language=os.getenv("ELEVENLABS_LANGUAGE"),
         )
 
-    log.event("run_start", model=model, policy=type(policy).__name__, camera_index=args.camera,
+    log.event("run_start", model=model, policy=type(policy).__name__, camera_source=args.camera_source,
+              camera_index=args.camera,
               mode="text" if args.text else "voice")
 
     server, tool_names = build_robot_server(camera, policy, log, float(os.getenv("VLA_MAX_DURATION_S", "60")))
@@ -79,6 +90,8 @@ async def run(args: argparse.Namespace) -> None:
             print(f"Ready (model={model}). Say/type 'exit' to quit. Ctrl+C stops the robot.")
             while True:
                 log.new_turn()
+                if hasattr(camera, "new_scene"):
+                    camera.new_scene()  # dataset mode: one random scene per user turn
                 if voice:
                     user = await asyncio.to_thread(listen_logged, voice, log)
                 else:
@@ -108,6 +121,9 @@ def cli() -> None:
     load_dotenv()
     p = argparse.ArgumentParser()
     p.add_argument("--text", action="store_true", help="keyboard in / print out, no ElevenLabs")
+    p.add_argument("--camera-source", choices=["dataset", "webcam"],
+                   default=os.getenv("CAMERA_SOURCE", "dataset"),
+                   help="dataset = random frame from DATASET_REPO; webcam = live camera")
     p.add_argument("--camera", type=int, default=int(os.getenv("CAMERA_INDEX", "0")))
     p.add_argument("--log-dir", default=os.getenv("TRACE_DIR", "logs"), help="root folder for run traces")
     try:
