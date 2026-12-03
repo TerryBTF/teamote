@@ -23,3 +23,6 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+# agent run traces + camera frames (keep locally; copy good ones into docs if needed)
+logs/runs/
