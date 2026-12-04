@@ -73,6 +73,22 @@ card when the run ends; EN/中文 toggle (UI only — robot speech is still Engl
 debug bar (planner/robot mode, sim scenario dropdown, warnings). With `--camera`, the Kitchen card also shows the
 live table camera (`/api/kitchen.jpg`, shared with look() through a lock).
 
+### iPhone app (installable web app)
+TeaMote installs on an iPhone from Safari (no App Store or Mac needed). Webcam and mic need HTTPS, so run:
+```bash
+uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443   # prints every address it can be reached on
+```
+The phone must reach this machine: same Wi-Fi (LAN address), or install the **Tailscale** app on the iPhone and
+sign in to the same account (`100.x` / `*.ts.net` address — works from anywhere, survives event Wi-Fi that blocks
+device-to-device traffic). One-time setup on the iPhone:
+1. Safari → `https://<address>:8443/teamote.crt` → Allow → Settings → *Profile Downloaded* → Install.
+2. Settings → General → About → Certificate Trust Settings → turn on **TeaMote local**.
+3. Safari → `https://<address>:8443` → Share → **Add to Home Screen**. Open TeaMote from the home screen,
+   tap *Enable camera, mic & sound* (front camera; audio is unlocked by that tap).
+The certificate lists this machine's LAN/Tailscale addresses; it is regenerated (redo steps 1–2) if they change.
+Quick test without installing anything: open the address in Safari and accept the warning (works in the browser,
+but the home-screen app needs the trusted certificate). Phone layout: floating ✋ STOP while an order/run is active.
+
 Voice: click **🎙 Talk** (or hold Space), speak, release → ElevenLabs speech-to-text → it becomes a request,
 or "yes"/"no" when the robot is asking, or "stop". Typing works the same way.
 Robot speech: ElevenLabs voice if `ELEVENLABS_API_KEY` is set, otherwise the browser's built-in voice.

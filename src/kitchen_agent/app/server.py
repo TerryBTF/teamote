@@ -25,6 +25,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import agent
@@ -248,6 +249,23 @@ def build(args) -> FastAPI:
     def index():
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
+    @api.get("/manifest.webmanifest")
+    def manifest():
+        return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @api.get("/apple-touch-icon.png")
+    def touch_icon():
+        return FileResponse(STATIC / "icons" / "apple-touch-icon.png")
+
+    @api.get("/teamote.crt")
+    def cert():
+        """The self-signed HTTPS certificate, so an iPhone can install and trust it (see docs/07)."""
+        if not args.https:
+            raise HTTPException(404, "server is not running with --https")
+        return FileResponse(cert_paths()[1], media_type="application/x-x509-ca-cert", filename="teamote.crt")
+
+    api.mount("/static", StaticFiles(directory=STATIC), name="static")
+
     @api.get("/api/config")
     def config():
         return {"gestures": GESTURE_TASKS, "items": ITEMS, "robot": args.robot, "planner": args.planner,
@@ -352,16 +370,45 @@ def build(args) -> FastAPI:
     return api
 
 
-def self_signed_cert() -> tuple[str, str]:
+def local_names() -> list[str]:
+    """Names/addresses a phone may use to reach this machine: localhost, LAN + Tailscale IPs, Tailscale DNS name."""
+    import json
+    import socket
+    names = {"localhost", "127.0.0.1", socket.gethostname()}
+    try:
+        names.update(subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3).stdout.split())
+    except Exception:
+        pass
+    if shutil.which("tailscale"):
+        try:
+            st = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
+            names.update(st["Self"].get("TailscaleIPs", []))
+            if st["Self"].get("DNSName"):
+                names.add(st["Self"]["DNSName"].rstrip("."))
+        except Exception:
+            pass
+    return sorted(n for n in names if ":" not in n)          # skip IPv6
+
+
+def cert_paths() -> tuple[str, str]:
+    """Self-signed cert that iOS accepts once trusted: CA + serverAuth + SANs for every local name, < 825 days.
+    Regenerated when this machine's addresses change."""
     d = Path.home() / ".cache" / "kitchen_agent"
     d.mkdir(parents=True, exist_ok=True)
-    key, crt = d / "key.pem", d / "cert.pem"
-    if not crt.exists():
+    key, crt, sans_file = d / "key.pem", d / "cert.pem", d / "sans.txt"
+    names = local_names()
+    sans = ",".join(("IP:" if n.replace(".", "").isdigit() else "DNS:") + n for n in names)
+    if not crt.exists() or not sans_file.exists() or sans_file.read_text() != sans:
         if not shutil.which("openssl"):
             raise SystemExit("--https needs openssl")
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "14",
-                        "-keyout", str(key), "-out", str(crt), "-subj", "/CN=kitchen-agent"],
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes", "-days", "365",
+                        "-keyout", str(key), "-out", str(crt), "-subj", "/CN=TeaMote local",
+                        "-addext", f"subjectAltName={sans}",
+                        "-addext", "basicConstraints=critical,CA:TRUE",
+                        "-addext", "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign",
+                        "-addext", "extendedKeyUsage=serverAuth"],
                        check=True, capture_output=True)
+        sans_file.write_text(sans)
     return str(key), str(crt)
 
 
@@ -380,8 +427,14 @@ def main(argv=None):
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
     import uvicorn
-    ssl = dict(zip(("ssl_keyfile", "ssl_certfile"), self_signed_cert())) if a.https else {}
+    ssl = dict(zip(("ssl_keyfile", "ssl_certfile"), cert_paths())) if a.https else {}
     scheme = "https" if a.https else "http"
-    print(f"\n  Kitchen Helper → {scheme}://{'localhost' if a.host in ('127.0.0.1', '0.0.0.0') else a.host}:{a.port}"
-          f"   (robot={a.robot}, planner={a.planner})\n")
+    print(f"\n  TeaMote → {scheme}://localhost:{a.port}   (robot={a.robot}, planner={a.planner})")
+    if a.host == "0.0.0.0":
+        for n in local_names():
+            if n not in ("localhost", "127.0.0.1"):
+                print(f"            {scheme}://{n}:{a.port}")
+        if a.https:
+            print(f"  iPhone: install the certificate once from {scheme}://<address>:{a.port}/teamote.crt (see docs/07)")
+    print()
     uvicorn.run(build(a), host=a.host, port=a.port, log_level="warning", **ssl)

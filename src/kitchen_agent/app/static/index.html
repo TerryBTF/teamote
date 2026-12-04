@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>TeaMote</title>
+<!-- installable web app: Safari → Share → Add to Home Screen -->
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icons/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TeaMote">
+<meta name="theme-color" content="#0b0b0c">
 <style>
 :root {
   color-scheme: dark;
@@ -15,7 +24,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: radial-gradient(1200px 600px at 0% 0%, #2a1406 0%, transparent 60%), var(--bg); color: var(--ink); }
 body { font: 15px/1.45 Inter, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; min-height: 100vh; }
-button { font: inherit; color: inherit; }
+button { font: inherit; color: inherit; touch-action: manipulation; }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); -webkit-tap-highlight-color: transparent; }
 .label { font: 600 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .label::before { content: "// "; color: var(--accent); }
 
@@ -165,6 +175,32 @@ details.card summary::-webkit-details-marker { display: none; }
 .ticket .foot { border-top: 2px dashed #0003; margin-top: 12px; padding-top: 12px; display: flex; gap: 8px; }
 .ticket .foot button { flex: 1; padding: 10px; border-radius: 10px; border: 0; background: #1a1a1a; color: #fff; cursor: pointer; font-weight: 700; }
 .ticket .tag { font: 11px var(--mono); color: #0008; text-align: center; margin-top: 10px; }
+
+/* ---------------------------------------------------------------- phone (iPhone portrait) */
+@media (max-width: 600px) {
+  header { gap: 8px; padding: 10px 14px; flex-wrap: nowrap; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; } .logo svg { width: 20px; height: 20px; }
+  .brand b { font-size: 20px; } .brand small { display: none; }
+  .pill { padding: 6px 8px; font-size: 11px; }
+  #stopBtn { position: fixed; z-index: 20; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
+             border-radius: 99px; padding: 16px 22px; font-size: 17px; box-shadow: 0 8px 24px #0009, 0 0 0 4px #ff5c5c33; }
+  body:not(.active) #stopBtn { display: none; }        /* floating STOP only while an order/run is going */
+  main { gap: 12px; padding: 4px 12px calc(90px + env(safe-area-inset-bottom)); }
+  .col { gap: 12px; }
+  #robot { width: 48px; height: 48px; }
+  .bubble { padding: 10px 14px; } #subtitle { font-size: 17px; }
+  .cam { aspect-ratio: 4 / 3; max-height: 42vh; border-radius: 14px; }
+  #ring { right: 10px; bottom: 10px; padding: 4px 12px 4px 4px; } #ring .rsv, #ring svg { width: 48px; height: 48px; }
+  #ringEmoji { font-size: 22px; } #ringText { font-size: 13px; }
+  .card { padding: 14px; border-radius: 16px; }
+  .stepper { gap: 4px; margin-bottom: 10px; } .stepper span { font-size: 10px; padding: 5px 0; letter-spacing: 0; }
+  #orderTitle { font-size: 24px; } #orderSub { margin-bottom: 10px; font-size: 14px; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+  .tile { padding: 12px 4px 10px; border-radius: 14px; } .tile .e { font-size: 36px; } .tile .l { font-size: 15px; }
+  #mug { max-height: 180px; }
+  .talk input { font-size: 16px; }   /* 16px stops iOS zooming into the field */
+}
+@media (display-mode: standalone) { header { padding-top: 6px; } }
 
 @keyframes blink { 50% { opacity: .35; } }
 @keyframes eyeblink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
@@ -457,6 +493,7 @@ function tilesFor(ph) {
 const optLabel = (t) => T().opt[t.key] ?? t.label ?? t.key;
 function renderOrder() {
   const ph = phase(), idx = PHASES.indexOf(ph);
+  document.body.classList.toggle("active", ph !== "idle");
   $("stepper").innerHTML = T().steps.map((n, i) =>
     `<span class="${i < idx ? "done" : i === idx ? "now" : ""}">${i < idx ? "✓ " : ""}${esc(n)}</span>`).join("");
   const o = order.order || {};
@@ -636,6 +673,20 @@ $("receipt").onclick = (e) => { if (e.target === $("receipt")) closeReceipt(); }
 
 // ================================================================== robot voice (queued) + avatar
 const audioQ = []; let playing = false;
+const player = new Audio();          // iOS only lets audio play on an element that was started by a tap: reuse this one
+player.setAttribute("playsinline", "");
+const SILENCE = (() => {             // 0.1 s of silent 8 kHz mono WAV
+  const n = 800, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); b.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+  b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true);
+  b.setUint16(34, 16, true); w(36, "data"); b.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+})();
+function unlockAudio() {
+  player.src = SILENCE; player.play().catch(() => {});
+  if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
+  if (actx && actx.state === "suspended") actx.resume();
+}
 const robotSpeaking = (on) => $("robot").classList.toggle("speaking", on);
 function robotLook() { const r = $("robot"); r.classList.remove("looking"); void r.offsetWidth; r.classList.add("looking"); }
 function speak(text, url) { audioQ.push({ text, url }); if (!playing) playNext(); }
@@ -645,9 +696,9 @@ function playNext() {
   playing = true;
   robotSpeaking(!!item.text);
   if (item.url) {
-    const a = new Audio(item.url);
-    a.onended = a.onerror = playNext;
-    a.play().catch(playNext);
+    player.onended = player.onerror = playNext;
+    player.src = item.url;
+    player.play().catch(playNext);
   } else if ("speechSynthesis" in window && item.text) {     // no ElevenLabs key: browser voice
     const u = new SpeechSynthesisUtterance(item.text);
     u.lang = "en-US"; u.onend = u.onerror = playNext;
@@ -725,7 +776,7 @@ async function startRec() {
   if (rec) return;
   if (!cfg.stt) { setHeard(T().sttOff); return; }
   micStream = micStream || await navigator.mediaDevices.getUserMedia({ audio: true });
-  const type = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
   rec = new MediaRecorder(micStream, type ? { mimeType: type } : {});
   chunks = [];
   rec.ondataavailable = (e) => chunks.push(e.data);
@@ -734,7 +785,7 @@ async function startRec() {
     rec = null; $("micBtn").classList.remove("rec"); $("micBtn").textContent = T().talk;
     if (blob.size < 1500) { setHeard(T().tooShort); return; }
     setHeard(T().transcribing);
-    const fd = new FormData(); fd.append("audio", blob, "speech.webm");
+    const fd = new FormData(); fd.append("audio", blob, /mp4/.test(blob.type) ? "speech.m4a" : "speech.webm");
     try {
       const r = await fetch("/api/stt", { method: "POST", body: fd });
       const j = await r.json();
@@ -824,8 +875,9 @@ function loop() {
 async function startCamera() {
   $("startBtn").textContent = "…";
   try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  unlockAudio();
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     $("video").srcObject = stream; await $("video").play();
   } catch (e) {
     $("startBtn").textContent = T().start;
@@ -833,7 +885,6 @@ async function startCamera() {
       ? T().camHttps : String(e);
     return;
   }
-  speak("", null);                                     // unlock audio playback after the click
   $("startOverlay").style.display = "none";
   SFX.pick();
   try {
