@@ -13,6 +13,7 @@ webcam/microphone access to secure pages.
 from __future__ import annotations
 
 import argparse
+import re
 import asyncio
 import itertools
 import logging
@@ -427,6 +428,11 @@ def local_names() -> list[str]:
         names.update(subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3).stdout.split())
     except Exception:
         pass
+    try:  # macOS has no `hostname -I`: read the IPv4 addresses from ifconfig (Wi-Fi, Ethernet, USB hotspot)
+        out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=3).stdout
+        names.update(ip for ip in re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)", out) if not ip.startswith("127."))
+    except Exception:
+        pass
     if shutil.which("tailscale"):
         try:
             st = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
@@ -453,13 +459,26 @@ def cert_paths() -> tuple[str, str]:
         sans = ",".join(entry(n) for n in names)
         if not shutil.which("openssl"):
             raise SystemExit("--https needs openssl")
+        # Own minimal config instead of -addext: OpenSSL 1.1 (e.g. miniconda's) adds the default v3_ca
+        # basicConstraints on top of -addext, and the duplicate extension makes Python reject the cert.
+        cnf = d / "openssl.cnf"
+        cnf.write_text("[req]\ndistinguished_name = dn\nx509_extensions = v3\nprompt = no\n"
+                       "[dn]\nCN = TeaMote local\n"
+                       "[v3]\nsubjectAltName = " + sans + "\n"
+                       "basicConstraints = critical,CA:TRUE\n"
+                       "keyUsage = critical,digitalSignature,keyEncipherment,keyCertSign\n"
+                       "extendedKeyUsage = serverAuth\n"
+                       "subjectKeyIdentifier = hash\n")
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes", "-days", "365",
-                        "-keyout", str(key), "-out", str(crt), "-subj", "/CN=TeaMote local",
-                        "-addext", f"subjectAltName={sans}",
-                        "-addext", "basicConstraints=critical,CA:TRUE",
-                        "-addext", "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign",
-                        "-addext", "extendedKeyUsage=serverAuth"],
+                        "-config", str(cnf), "-extensions", "v3", "-keyout", str(key), "-out", str(crt)],
                        check=True, capture_output=True)
+        import ssl
+        try:  # fail here with a clear message rather than deep inside uvicorn
+            ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain(str(crt), str(key))
+        except ssl.SSLError as e:
+            crt.unlink(missing_ok=True)
+            raise SystemExit(f"generated certificate is not accepted by Python's SSL ({e}); "
+                             f"openssl used: {shutil.which('openssl')}")
         sans_file.write_text(sans)
     return str(key), str(crt)
 

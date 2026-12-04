@@ -11,12 +11,12 @@ agent** ([voice-agent](voice-agent/), Claude Agent SDK) takes over:
 It reports back by voice and adapts when the table isn't as expected.
 
 ```
-iPhone (Safari web app) ──USB──► Ubuntu: TeaMote app ──► Claude Code agent (voice-agent) ──► VLA policy ──► ElRobot arm
+iPhone (Safari web app) ──USB──► laptop: TeaMote app ──► Claude Code agent (voice-agent) ──► VLA policy ──► ElRobot arm
   gestures · voice                order dialog · STOP     camera_capture · ask_confirm ·        (Station)
                                   confirm gate             vla_execute(x, y) · say
 ```
 
-## 1. Setup (once, on the Ubuntu laptop)
+## 1. Setup (once, on the laptop: Ubuntu or macOS)
 
 ```bash
 uv sync --extra voice --extra claude                   # TeaMote + voice-agent (Claude Agent SDK)
@@ -41,7 +41,8 @@ The arm poses the agent uses are recorded as described in [docs/07-kitchen-agent
 
 1. iPhone: **Settings → Personal Hotspot → Allow Others to Join** on.
 2. Plug it into the laptop with a data cable. On the iPhone, tap **Trust** and enter the passcode.
-3. Check that the laptop got an address: `ip -4 addr | grep 172.20.10` should print one line.
+3. Check that the laptop got an address: `ip -4 addr | grep 172.20.10` (Ubuntu) or `ifconfig | grep 172.20.10`
+   (macOS) should print one line.
 
 **b. Start TeaMote on the laptop**, *after* the cable is connected:
 
@@ -54,7 +55,7 @@ uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 \
 uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 --planner claude
 
 # offline rehearsal: built-in simulated kitchen and rule planner (no Claude, no arm)
-uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443
+uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 --planner rule
 ```
 
 It prints every address it can be reached on. Use the `https://172.20.10.x:8443` one.
@@ -81,6 +82,11 @@ The certificate covers every iPhone hotspot address, so you only do this once.
 | Confirm: Claude has looked at the table and asks | 👍 go · 👎 no | "yes", "no" |
 | Anytime | ✋ **STOP**: the arm stops, the order is cancelled · 👎 cancel the order | "stop", "cancel" |
 
+The page has a **✋ Gesture mode / 🎙 Voice mode** switch. Gesture mode is the step-by-step order above, with the
+mic off. Voice mode turns gestures off: tap **🎙 Talk**, say what you want in any language, tap again to send. The
+text goes straight to Claude, which answers in the same language. Every MCP call Claude makes (tool, arguments,
+result) is listed in the **Conversation** panel.
+
 Tiles can also be tapped. The red **STOP** button floats bottom-right while an order is running.
 Other controls:
 - **EN / 中文** switches the UI language.
@@ -96,7 +102,7 @@ Other controls:
 |---|---|
 | iPhone Wi-Fi hotspot | Same as the cable, but the laptop joins the hotspot over Wi-Fi. Same `172.20.10.x` addresses and certificate. |
 | Same Wi-Fi / Tailscale | Works too. Use the LAN or `100.x` address it prints. Event Wi-Fi often blocks device-to-device traffic. If the address is new, the certificate is regenerated, so redo steps c1–c2. |
-| Laptop only | `uv run python -m kitchen_agent.app` → http://localhost:8000 (the laptop's own webcam) |
+| Laptop only | `uv run python -m kitchen_agent.app` → http://localhost:8000 (the laptop's own webcam; Claude is the default planner, add `--planner rule` for the offline sim) |
 
 ## Troubleshooting
 
@@ -104,6 +110,7 @@ Other controls:
 |---|---|
 | No `172.20.10.x` address | Re-plug, tap **Trust** on the iPhone, and check that Personal Hotspot is on. Try another cable (charge-only cables don't work). |
 | Safari: "This Connection Is Not Private" | The certificate isn't trusted yet. Do steps c1–c2. |
+| `ssl.SSLError: ... INVALID_CERTIFICATE` at start | A certificate made by an older version of the app (old OpenSSL 1.1, e.g. from conda, duplicated an extension). Delete `~/.cache/kitchen_agent/cert.pem` and start again; it is regenerated and checked at start. Then redo steps c1–c2 on the iPhone. |
 | Camera or mic blocked | The page must be opened over **https**, and the start button must be tapped. |
 | No gestures / the ring never moves | The gesture model loads from the internet on first use. Check that the hotspot has data. |
 | Robot speaks with the browser voice and there is no speech-to-text | `ELEVENLABS_API_KEY` is missing in `.env`. |
