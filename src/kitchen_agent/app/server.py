@@ -391,14 +391,18 @@ def local_names() -> list[str]:
 
 
 def cert_paths() -> tuple[str, str]:
-    """Self-signed cert that iOS accepts once trusted: CA + serverAuth + SANs for every local name, < 825 days.
-    Regenerated when this machine's addresses change."""
+    """Self-signed cert that iOS accepts once trusted: CA + serverAuth + SANs, < 825 days.
+    SANs: this machine's current names plus every iPhone Personal Hotspot address (172.20.10.1-14, USB or Wi-Fi),
+    so the phone trusts it once. Regenerated only when the machine gets an address the cert doesn't cover."""
     d = Path.home() / ".cache" / "kitchen_agent"
     d.mkdir(parents=True, exist_ok=True)
     key, crt, sans_file = d / "key.pem", d / "cert.pem", d / "sans.txt"
-    names = local_names()
-    sans = ",".join(("IP:" if n.replace(".", "").isdigit() else "DNS:") + n for n in names)
-    if not crt.exists() or not sans_file.exists() or sans_file.read_text() != sans:
+    hotspot = [f"172.20.10.{i}" for i in range(1, 15)]
+    names = sorted(set(local_names()) | set(hotspot))
+    entry = lambda n: ("IP:" if n.replace(".", "").isdigit() else "DNS:") + n  # noqa: E731
+    covered = set(sans_file.read_text().split(",")) if sans_file.exists() else set()
+    if not crt.exists() or not {entry(n) for n in local_names()} <= covered:
+        sans = ",".join(entry(n) for n in names)
         if not shutil.which("openssl"):
             raise SystemExit("--https needs openssl")
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes", "-days", "365",

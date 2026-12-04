@@ -85,7 +85,7 @@ device-to-device traffic). One-time setup on the iPhone:
 2. Settings → General → About → Certificate Trust Settings → turn on **TeaMote local**.
 3. Safari → `https://<address>:8443` → Share → **Add to Home Screen**. Open TeaMote from the home screen,
    tap *Enable camera, mic & sound* (front camera; audio is unlocked by that tap).
-The certificate lists this machine's LAN/Tailscale addresses; it is regenerated (redo steps 1–2) if they change.
+The certificate covers all iPhone hotspot addresses (172.20.10.1–14, USB or Wi-Fi) plus this machine's LAN/Tailscale addresses; it is only regenerated (redo steps 1–2) when the machine gets an address it does not cover.
 Quick test without installing anything: open the address in Safari and accept the warning (works in the browser,
 but the home-screen app needs the trusted certificate). Phone layout: floating ✋ STOP while an order/run is active.
 
