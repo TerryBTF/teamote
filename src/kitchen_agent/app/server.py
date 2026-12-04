@@ -129,7 +129,14 @@ class App:
         self.robot = None          # station robot is kept connected between requests
         self.client = None
         self.dialog = OrderDialog(say=self.say_async, push=self.bus.push, start_run=self.start)
-        if args.planner == "gemini" or args.camera:
+        self.bridge = None
+        if args.planner == "claude":            # the team's Claude Code agent from ./voice-agent
+            from .claude_bridge import ClaudeBridge
+            self.bridge = ClaudeBridge(camera_source=args.claude_camera, camera_index=args.claude_camera_index,
+                                       log_root=agent.REPO / "logs" / "claude")
+            log.info("Claude agent: model=%s camera=%s policy=%s trace=%s", self.bridge.model,
+                     self.bridge.camera_desc, type(self.bridge.policy.inner).__name__, self.bridge.log.dir)
+        elif args.planner == "gemini" or args.camera:
             from ..__main__ import gemini_client
             self.client = gemini_client()
 
@@ -144,6 +151,8 @@ class App:
         with self.lock:
             if self.busy:
                 raise HTTPException(409, "robot is busy; say stop or wait")
+            if self.bridge is not None:
+                return self._start_claude(text, source)
             run_dir = agent.new_run_dir(source)
             stop = threading.Event()
             self.confirmer = WebConfirmer(self.bus, stop)
@@ -179,6 +188,48 @@ class App:
             self.thread.start()
             return run_id
 
+    def _start_claude(self, text: str, source: str) -> str:
+        """Order → voice-agent's Claude Code session (camera_capture + vla_execute + TeaMote's ask_confirm/say)."""
+        stop = threading.Event()
+        self.confirmer = WebConfirmer(self.bus, stop)
+        self.toolbox = None
+        self._claude_stop = stop
+        run_id = f"claude-{int(time.time())}"
+        self.bus.push(type="user", source=source, text=text, run=run_id)
+        push = lambda **ev: self.bus.push(type="agent", run=run_id, **ev)  # noqa: E731
+        url = lambda rel: f"/api/claude/{rel}" if rel else None  # noqa: E731
+        speaker = WebSpeaker(self.bus, self.speech, self.audio)
+
+        def on_event(kind, d):
+            if kind == "claude_thinking":
+                push(event="model_text", text=d.get("text", "")[:400])
+            elif kind == "camera_capture":
+                push(event="tool", name="camera_capture", args={}, image=url(d.get("image")),
+                     result={"ok": True, "frame_id": d.get("frame_id"), "size": d.get("size")})
+            elif kind == "vla_request":
+                push(event="tool", name="vla_start", args={"instruction": d.get("instruction"),
+                     "xy": d.get("display_xy")}, image=url(d.get("annotated_image")), result={"ok": True})
+            elif kind == "vla_result":
+                push(event="tool", name="vla_execute", args={},
+                     result={"ok": bool(d.get("success")), "message": d.get("message"), "duration_s": d.get("duration_s")})
+            elif kind == "error":
+                push(event="tool", name="error", args={}, result={"ok": False, "error": d.get("error")})
+
+        def work():
+            try:
+                out = self.bridge.run(text, confirm=self.confirmer.confirm, say=speaker.say, on_event=on_event,
+                                      on_tool=lambda n, a, r: push(event="tool", name=n, args=a, result=r))
+                push(event="outcome", **out)
+            except Exception as e:
+                log.exception("claude agent crashed")
+                self.bus.push(type="error", text=str(e))
+            finally:
+                self.bus.push(type="idle")
+
+        self.thread = threading.Thread(target=work, daemon=True)
+        self.thread.start()
+        return run_id
+
     def _robot_and_eyes(self, run_dir: Path):
         a = self.args
         if a.robot == "sim":
@@ -209,6 +260,9 @@ class App:
         was_busy = self.busy
         if self.toolbox:
             self.toolbox.stop_event.set()
+        if self.bridge is not None and was_busy:
+            self._claude_stop.set()          # unblocks a pending ask_confirm
+            self.bridge.stop()               # VLA refuses/aborts, Claude turn interrupted
         self.bus.push(type="stop")
         if self.dialog.cancel(reason="stopped", source=None):
             return
@@ -349,6 +403,13 @@ def build(args) -> FastAPI:
             raise HTTPException(503, str(e))
         return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
+    @api.get("/api/claude/{rel:path}")
+    def claude_file(rel: str):
+        p = st.bridge.file(rel) if st.bridge else None
+        if p is None:
+            raise HTTPException(404)
+        return FileResponse(p)
+
     @api.get("/api/audio/{aid}")
     def audio(aid: str):
         mp3 = st.audio.get(aid)
@@ -418,9 +479,14 @@ def cert_paths() -> tuple[str, str]:
 
 def main(argv=None):
     load_dotenv()
+    load_dotenv(agent.REPO / "voice-agent" / ".env")     # CAMERA_SOURCE, VLA_POLICY, CLAUDE_MODEL ... for --planner claude
     p = argparse.ArgumentParser(prog="kitchen_agent.app", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--planner", choices=["gemini", "rule"], default="rule")
+    p.add_argument("--planner", choices=["claude", "gemini", "rule"], default="rule",
+                   help="claude = the team's Claude Code agent (voice-agent: camera + VLA); rule/gemini = built-in sim agents")
+    p.add_argument("--claude-camera", choices=["dataset", "webcam"], default=None,
+                   help="camera for the Claude agent (default: $CAMERA_SOURCE or dataset frames from the HF Hub)")
+    p.add_argument("--claude-camera-index", type=int, default=None, help="webcam index for --claude-camera webcam")
     p.add_argument("--robot", choices=["sim", "station"], default="sim")
     p.add_argument("--scenario", choices=sorted(SCENARIOS), default="normal")
     p.add_argument("--sim-delay", type=float, default=0.8, help="seconds per simulated arm motion")

@@ -147,6 +147,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(330px, 1fr)
 #timeline li.change .ic { border-color: var(--warn); background: #ffb0201a; } #timeline li.change .t { color: var(--warn); }
 #timeline li.think .t { font-weight: 400; font-style: italic; color: var(--muted); }
 #timeline li.done .ic { background: var(--ok); border-color: var(--ok); }
+#timeline .thumb { display: block; width: 100%; max-width: 260px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--line); cursor: zoom-in; }
 .empty { color: var(--muted); font-size: 13px; }
 
 /* chat */
@@ -354,7 +355,8 @@ const I18N = {
     change: "Change detected",
     changes: { already: "mug already has ", out: "out of ", nomug: "no mug on the table", tipped: "mug is tipped over", slip: "grasp failed — retrying" },
     tool: { look: "Looked at the table", pick: "Picked up ", pickFail: "Couldn't pick ", place: "Dropped into the mug: ", placeFail: "Placing failed",
-            home: "Arm back to home", ask: "Asked you", answer: "you said " },
+            home: "Arm back to home", ask: "Asked you", answer: "you said ",
+            cam: "Claude looked at the table", vla: "VLA skill: ", vlaOk: "VLA done", vlaFail: "VLA failed", err: "Error" },
     done: "done", notDone: "not done", ready_: "Your {x} is ready", failed: "Not finished",
     rc: { contents: "In the mug", time: "Time", steps: "Agent steps", changes: "Changes handled", none: "—" },
     sttOff: "Voice input needs ELEVENLABS_API_KEY on the server — type instead.", heard: "heard: ", tooShort: "(too short — hold a bit longer)",
@@ -382,7 +384,8 @@ const I18N = {
     change: "检测到变化",
     changes: { already: "杯子里已经有", out: "用完了：", nomug: "桌上没有杯子", tipped: "杯子倒了", slip: "没抓稳——重试" },
     tool: { look: "观察桌面", pick: "抓起 ", pickFail: "没抓到 ", place: "放进杯子：", placeFail: "放置失败",
-            home: "机械臂回到原位", ask: "询问你", answer: "你回答 " },
+            home: "机械臂回到原位", ask: "询问你", answer: "你回答 ",
+            cam: "Claude 观察桌面", vla: "VLA 技能：", vlaOk: "VLA 完成", vlaFail: "VLA 失败", err: "错误" },
     done: "完成", notDone: "未完成", ready_: "你的{x}好了", failed: "没有完成",
     rc: { contents: "杯中", time: "用时", steps: "智能体步骤", changes: "处理的变化", none: "—" },
     sttOff: "语音输入需要服务器配置 ELEVENLABS_API_KEY——请先打字。", heard: "听到：", tooShort: "（太短了——多按一会儿）",
@@ -404,7 +407,7 @@ function applyI18n() {
   $("textIn").placeholder = T().placeholder;
   if (!rec) $("micBtn").textContent = T().talk;
   $("langBtn").textContent = lang === "en" ? "中文" : "EN";
-  $("kitchenMode").textContent = cfg.camera ? T().live : T().sim;
+  $("kitchenMode").textContent = cfg.planner === "claude" ? "CLAUDE · VLA" : cfg.camera ? T().live : T().sim;
   if (!subtitleSet) $("subtitle").textContent = T().hello;
   setBusy(busy); renderMug(false);
 }
@@ -581,12 +584,13 @@ function startKitchenCam() {
 }
 
 // ================================================================== agent timeline
-let runChanges = new Set(), lastImage = null, runToolCalls = 0, firstLook = true;
-function tl(icon, title, detail, cls = "") {
+let runChanges = new Set(), lastImage = null, runToolCalls = 0, firstLook = true, lastVla = "";
+function tl(icon, title, detail, cls = "", img = null) {
   $("tlEmpty").style.display = "none";
   const li = document.createElement("li");
   li.className = cls;
-  li.innerHTML = `<span class="ic">${icon}</span><div class="t">${esc(title)}</div>${detail ? `<div class="d">${esc(detail)}</div>` : ""}`;
+  li.innerHTML = `<span class="ic">${icon}</span><div class="t">${esc(title)}</div>${detail ? `<div class="d">${esc(detail)}</div>` : ""}` +
+    (img ? `<a href="${img}" target="_blank"><img class="thumb" src="${img}" alt=""></a>` : "");
   $("timeline").append(li); $("timeline").scrollTop = 1e9;
 }
 function flagChange(key, text) {
@@ -633,6 +637,23 @@ function onTool(ev) {
     }
     case "go_home": tl("🏠", t.home, "", r.ok ? "ok" : "fail"); break;
     case "ask_confirm": tl("❓", t.ask, `${a.question || ""} → ${t.answer}${r.answer || "?"}`, r.answer === "no" ? "fail" : "ok"); break;
+    case "camera_capture":                // Claude agent (voice-agent): a real/dataset camera frame
+      robotLook();
+      if (ev.image) { lastImage = ev.image; const k = $("kitchenCam"); k.src = ev.image; k.style.display = "block"; }
+      tl("👁", t.cam, r.size ? `${r.size[0]}×${r.size[1]} · ${r.frame_id}` : "", "ok", ev.image);
+      break;
+    case "vla_start":
+      lastVla = a.instruction || "";
+      tl("🤖", t.vla + (a.instruction || ""), a.xy ? `grasp point (${a.xy[0]}, ${a.xy[1]})` : "", "", ev.image);
+      break;
+    case "vla_execute": {
+      tl(r.ok ? "✅" : "✕", r.ok ? t.vlaOk : t.vlaFail, `${r.message || ""}${r.duration_s ? ` · ${r.duration_s}s` : ""}`, r.ok ? "ok" : "fail");
+      if (!r.ok && !/refused|STOPPED/.test(r.message || "")) flagChange("vla:" + runToolCalls, T().changes.slip);
+      const s = lastVla.toLowerCase(), item = /green/.test(s) ? "green_tea" : /black|red/.test(s) ? "black_tea" : /sugar/.test(s) ? "sugar" : null;
+      if (r.ok && item && /(mug|cup|into)/.test(s)) setMug({ contents: [...mug.contents, item] });
+      break;
+    }
+    case "error": tl("⚠️", t.err, r.error || "", "fail"); break;
     case "say": case "finish": break;     // shown as subtitles / by the outcome
     default: tl("🔧", ev.name, JSON.stringify(a), r.ok ? "ok" : "fail");
   }
