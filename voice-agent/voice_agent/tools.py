@@ -15,7 +15,7 @@ import asyncio
 import json
 import uuid
 from dataclasses import asdict
-from typing import Any
+from typing import Any, Callable
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
@@ -33,7 +33,17 @@ def _text(s: str, is_error: bool = False) -> dict[str, Any]:
     return out
 
 
-def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_duration_s: float = 60.0):
+def build_robot_server(
+    camera: Camera,
+    policy: VLAPolicy,
+    log: RunLog,
+    max_duration_s: float = 60.0,
+    confirm: Callable[[str], bool] | None = None,
+    session: dict | None = None,
+):
+    """confirm: if given, an ask_confirm tool is added and vla_execute is refused until the user said
+    yes in the current request (session["confirmed"]; the caller resets it per request)."""
+    session = session if session is not None else {}
     @tool(
         "camera_capture",
         "Capture the current frame from the camera. Returns the image plus its frame_id and "
@@ -74,6 +84,9 @@ def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_durat
         },
     )
     async def vla_execute(args: dict[str, Any]) -> dict[str, Any]:
+        if confirm is not None and not session.get("confirmed"):
+            log.event("error", source="vla_execute", error="not confirmed", args=args)
+            return _text("refused: call ask_confirm with the plan and get a yes before moving the arm", True)
         frame = camera.get(args.get("frame_id"))
         if frame is None:
             log.event("error", source="vla_execute", error="no frame", args=args)
@@ -112,6 +125,24 @@ def build_robot_server(camera: Camera, policy: VLAPolicy, log: RunLog, max_durat
         log.event("vla_result", call_id=call_id, **payload)
         return _text(json.dumps(payload, ensure_ascii=False, default=str))
 
-    server = create_sdk_mcp_server(name=SERVER_NAME, version="0.1.0", tools=[camera_capture, vla_execute])
-    tool_names = [f"mcp__{SERVER_NAME}__camera_capture", f"mcp__{SERVER_NAME}__vla_execute"]
+    all_tools = [camera_capture, vla_execute]
+
+    if confirm is not None:
+        @tool(
+            "ask_confirm",
+            "Ask the user a short yes/no question (spoken aloud) and wait for the answer. Required "
+            "before the first vla_execute of a request: state the exact plan in one sentence.",
+            {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]},
+        )
+        async def ask_confirm(args: dict[str, Any]) -> dict[str, Any]:
+            q = str(args.get("question", ""))
+            yes = bool(await asyncio.to_thread(confirm, q))
+            session["confirmed"] = session.get("confirmed", False) or yes
+            log.event("ask_confirm", question=q, answer="yes" if yes else "no")
+            return _text("yes" if yes else "no (do not move the arm)")
+
+        all_tools.append(ask_confirm)
+
+    server = create_sdk_mcp_server(name=SERVER_NAME, version="0.1.0", tools=all_tools)
+    tool_names = [f"mcp__{SERVER_NAME}__{t.name}" for t in all_tools]
     return server, tool_names

@@ -14,6 +14,10 @@ dependencies = [
 
 [project.optional-dependencies]
 voice = ["elevenlabs>=1.0"]
+claude = ["voice-agent"]          # --planner claude: Claude Code agent from voice-agent/
+
+[tool.uv.sources]
+voice-agent = { path = "voice-agent", editable = true }
 
 [dependency-groups]
 dev = ["pytest>=8"]

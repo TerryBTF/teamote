@@ -4,6 +4,7 @@
   uv run python -m kitchen_agent.app --planner gemini       # Gemini agent
   uv run python -m kitchen_agent.app --robot station --camera /dev/video4 --planner gemini
   uv run python -m kitchen_agent.app --https --host 0.0.0.0 # open from a 2nd laptop: https://<this-ip>:8000
+  uv run --extra claude python -m kitchen_agent.app --planner claude   # Claude Code agent (voice-agent/)
 
 A second laptop needs HTTPS (or localhost via an SSH tunnel), because browsers only give
 webcam/microphone access to secure pages.
@@ -131,6 +132,19 @@ class App:
         if args.planner == "gemini" or args.camera:
             from ..__main__ import gemini_client
             self.client = gemini_client()
+        self.claude = None
+        if args.planner == "claude":
+            from .claude_backend import ClaudeBackend
+            self.claude_stop = threading.Event()
+            self.confirmer = WebConfirmer(self.bus, self.claude_stop)
+            speaker = WebSpeaker(self.bus, self.speech, self.audio)
+
+            def confirm(question: str) -> bool:
+                speaker.say(question)
+                return self.confirmer.confirm(question)
+
+            self.claude = ClaudeBackend(push=self.bus.push, speak=speaker.say, confirm=confirm,
+                                        log_root=agent.REPO / "logs" / "claude")
 
     def say_async(self, text: str):
         threading.Thread(target=WebSpeaker(self.bus, self.speech, self.audio).say, args=(text,), daemon=True).start()
@@ -140,6 +154,8 @@ class App:
         return self.thread is not None and self.thread.is_alive()
 
     def start(self, text: str, source: str) -> str:
+        if self.claude is not None:
+            return self._start_claude(text, source)
         with self.lock:
             if self.busy:
                 raise HTTPException(409, "robot is busy; say stop or wait")
@@ -178,6 +194,27 @@ class App:
             self.thread.start()
             return run_id
 
+    def _start_claude(self, text: str, source: str) -> str:
+        with self.lock:
+            if self.busy:
+                raise HTTPException(409, "robot is busy; say stop or wait")
+            run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{source}"
+            self.claude_stop.clear()
+            self.bus.push(type="user", source=source, text=text, run=run_id)
+
+            def work():
+                try:
+                    self.claude.ask(text, run_id)
+                except Exception as e:
+                    log.exception("claude agent crashed")
+                    self.bus.push(type="error", text=f"{type(e).__name__}: {e}")
+                finally:
+                    self.bus.push(type="idle")
+
+            self.thread = threading.Thread(target=work, daemon=True)
+            self.thread.start()
+            return run_id
+
     def _robot_and_eyes(self, run_dir: Path):
         a = self.args
         if a.robot == "sim":
@@ -208,6 +245,9 @@ class App:
         was_busy = self.busy
         if self.toolbox:
             self.toolbox.stop_event.set()
+        if self.claude is not None:
+            self.claude_stop.set()      # aborts a pending ask_confirm
+            self.claude.stop()          # stops the VLA policy loop and interrupts Claude
         self.bus.push(type="stop")
         if self.dialog.cancel(reason="stopped", source=None):
             return
@@ -338,6 +378,13 @@ def build(args) -> FastAPI:
             raise HTTPException(404)
         return Response(mp3, media_type="audio/mpeg")
 
+    @api.get("/api/claude/{rel:path}")
+    def claude_file(rel: str):
+        p = st.claude.file(rel) if st.claude else None
+        if p is None:
+            raise HTTPException(404)
+        return FileResponse(p)
+
     @api.get("/api/runs/{run}/{name}")
     def run_file(run: str, name: str):
         p = (agent.REPO / "logs" / "runs" / run / name).resolve()
@@ -369,7 +416,8 @@ def main(argv=None):
     load_dotenv()
     p = argparse.ArgumentParser(prog="kitchen_agent.app", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--planner", choices=["gemini", "rule"], default="rule")
+    p.add_argument("--planner", choices=["gemini", "rule", "claude"], default="rule",
+                   help="claude = Claude Code agent from voice-agent/ (needs: uv sync --extra claude)")
     p.add_argument("--robot", choices=["sim", "station"], default="sim")
     p.add_argument("--scenario", choices=sorted(SCENARIOS), default="normal")
     p.add_argument("--sim-delay", type=float, default=0.8, help="seconds per simulated arm motion")
@@ -378,6 +426,8 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--https", action="store_true", help="self-signed HTTPS so a 2nd laptop gets webcam/mic access")
     a = p.parse_args(argv)
+    if a.planner == "claude":   # voice-agent's settings (ElevenLabs key, camera source, VLA policy) fill gaps
+        load_dotenv(agent.REPO / "voice-agent" / ".env", override=False)
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
     import uvicorn
     ssl = dict(zip(("ssl_keyfile", "ssl_certfile"), self_signed_cert())) if a.https else {}
