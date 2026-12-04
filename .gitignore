@@ -26,5 +26,6 @@ __pycache__/
 
 # agent run traces + camera frames (keep locally; copy good ones into docs if needed)
 logs/runs/
+logs/claude/
 research_notes/*
 reports/

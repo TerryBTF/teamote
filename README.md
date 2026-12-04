@@ -2,22 +2,35 @@
 
 Team OOD · Benelux Robotics Hackathon 2026 · *Embodied with North Star* track.
 
-You show a hand gesture (or speak) to an iPhone. TeaMote asks which tea and how much sugar. A Gemini agent then
-looks at the table, confirms the plan with you and drives an ElRobot arm (through NormaCore Station) to put the tea
-bag and sugar cubes into the mug. It reports back by voice and adapts when the table isn't as expected.
+You show a hand gesture (or speak) to an iPhone. TeaMote asks which tea and how much sugar. Then a **Claude Code
+agent** ([voice-agent](voice-agent/), Claude Agent SDK) takes over:
+1. It looks at the table through the camera.
+2. It confirms the plan with you on the phone.
+3. It runs a trained **VLA policy** (SmolVLA) on the ElRobot arm to put the tea into the mug.
+
+It reports back by voice and adapts when the table isn't as expected.
 
 ```
-iPhone (Safari web app) ──USB cable──► Ubuntu laptop: TeaMote app ──► agent (Gemini) ──► Station ──► ElRobot arm
-   webcam gestures · voice              order dialog · guardrails         look · pick · place · say
+iPhone (Safari web app) ──USB──► Ubuntu: TeaMote app ──► Claude Code agent (voice-agent) ──► VLA policy ──► ElRobot arm
+  gestures · voice                order dialog · STOP     camera_capture · ask_confirm ·        (Station)
+                                  confirm gate             vla_execute(x, y) · say
 ```
 
 ## 1. Setup (once, on the Ubuntu laptop)
 
 ```bash
-uv sync --extra voice
-cp .env.example .env        # fill in GEMINI_API_KEY (or Vertex) and ELEVENLABS_API_KEY — never commit .env
-uv run pytest -q            # all tests should pass
+uv sync --extra voice --extra claude                   # TeaMote + voice-agent (Claude Agent SDK)
+cp .env.example .env                                   # ELEVENLABS_API_KEY (robot voice, speech-to-text)
+cp voice-agent/.env.example voice-agent/.env           # CAMERA_SOURCE, VLA_POLICY, CLAUDE_MODEL, (ANTHROPIC_API_KEY)
+uv run python -m kitchen_agent.app.claude_login        # sign in Claude Code once (or set ANTHROPIC_API_KEY instead)
+uv run pytest -q                                       # all tests should pass
 ```
+
+Never commit `.env` files.
+- `VLA_POLICY=module:Class` picks the policy that moves the arm. If it's empty, `DummyVLAPolicy` is used and the arm doesn't move.
+- `CAMERA_SOURCE=dataset` uses frames from the team's HF dataset instead of a live camera, which is good for testing.
+
+See [voice-agent/README.md](voice-agent/README.md).
 
 For the real arm: Station, the camera udev rule and the arm ports are in [configs/hardware.md](configs/hardware.md).
 The arm poses the agent uses are recorded as described in [docs/07-kitchen-agent.md](docs/07-kitchen-agent.md).
@@ -33,16 +46,21 @@ The arm poses the agent uses are recorded as described in [docs/07-kitchen-agent
 **b. Start TeaMote on the laptop**, *after* the cable is connected:
 
 ```bash
-# simulated kitchen (no arm needed): good for rehearsing
-uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443
-
-# real arm, table camera, Gemini agent (Station running)
+# demo: Claude Code agent + live table camera + VLA policy from voice-agent/.env (Station running)
 uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 \
-  --robot station --camera /dev/video4 --planner gemini
+  --planner claude --claude-camera webcam --claude-camera-index 4
+
+# Claude agent without the robot: dataset camera frames + DummyVLAPolicy
+uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 --planner claude
+
+# offline rehearsal: built-in simulated kitchen and rule planner (no Claude, no arm)
+uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443
 ```
 
 It prints every address it can be reached on. Use the `https://172.20.10.x:8443` one.
-The table camera must not be held by Station (see [docs/07](docs/07-kitchen-agent.md)).
+The live camera must not be held by Station (see [configs/hardware.md](configs/hardware.md)).
+Each Claude run is traced in `logs/claude/<time>/`. The trace has the camera frames, VLA requests with the grasp
+point, Claude's reasoning and the cost.
 
 **c. Open it on the iPhone.** The first time, trust the certificate (webcam and mic need HTTPS):
 
@@ -60,7 +78,7 @@ The certificate covers every iPhone hotspot address, so you only do this once.
 | Order | ☝️ one finger | "a drink please" |
 | Tea | ☝️ black · ✌️ green | "black", "green" |
 | Sugar | ✊ none · ☝️ one · ✌️ two | "no sugar", "two" |
-| Confirm: the robot has looked at the table | 👍 go · 👎 no | "yes", "no" |
+| Confirm: Claude has looked at the table and asks | 👍 go · 👎 no | "yes", "no" |
 | Anytime | ✋ **STOP**: the arm stops, the order is cancelled · 👎 cancel the order | "stop", "cancel" |
 
 Tiles can also be tapped. The red **STOP** button floats bottom-right while an order is running.
@@ -89,15 +107,16 @@ Other controls:
 | Camera or mic blocked | The page must be opened over **https**, and the start button must be tapped. |
 | No gestures / the ring never moves | The gesture model loads from the internet on first use. Check that the hotspot has data. |
 | Robot speaks with the browser voice and there is no speech-to-text | `ELEVENLABS_API_KEY` is missing in `.env`. |
+| "Claude Code is not signed in" | `uv run python -m kitchen_agent.app.claude_login`, or put `ANTHROPIC_API_KEY` in `voice-agent/.env`, then restart the app. |
 | "robot is busy" | Wait, or ✋ STOP. |
 
 ## Repository
 
 | Path | Contents |
 |---|---|
-| [src/kitchen_agent/](src/kitchen_agent/) | **TeaMote**: agent loop, tools and guardrails, sim kitchen, app server and web page ([docs/07](docs/07-kitchen-agent.md)) |
+| [src/kitchen_agent/](src/kitchen_agent/) | **TeaMote** app: order dialog, web page, server, and [claude_bridge.py](src/kitchen_agent/app/claude_bridge.py) (connects voice-agent's Claude to the app). The built-in sim kitchen and rule/Gemini planners are kept for offline rehearsal ([docs/07](docs/07-kitchen-agent.md)). |
 | [tests/](tests/) | Offline tests: guardrails, every sim scenario, order dialog, Gemini plumbing |
-| [voice-agent/](voice-agent/) | Alternative voice → Claude agent → camera / VLA pipeline |
+| [voice-agent/](voice-agent/) | **The agent**: Claude Agent SDK session, `camera_capture` / `vla_execute` tools, camera sources, VLA policy interface. It also runs on its own as a terminal voice agent. |
 | [smolvla/](smolvla/) | SmolVLA fine-tuning notebook and policy config |
 | [configs/](configs/) | Hardware notes ([start here](configs/hardware.md)), Station config, camera udev rule, teleop offsets |
 | [src/teleop/](src/teleop/) | Leader → follower teleop ([changes](src/teleop/CHANGES.md)) |
