@@ -3,11 +3,17 @@
 
 Hardware mode: refuses to run while teleop runs, enables follower torque (position control), moves
 slowly to the first frame and requires every joint within --start-tolerance steps before replaying
-the recorded actions at the dataset fps. On abort it holds the current pose."""
+the recorded actions at the dataset fps. On abort it holds the current pose.
+
+Policy mode (--policy CKPT): same alignment and execution path, but actions come from a SmolVLA
+checkpoint: every n_action_steps it reads the live Station frame (follower position_norm + the two
+224x224 camera JPEGs, i.e. exactly the training inputs), infers a chunk and executes it at the
+dataset fps. The GT replay is thus the "perfect model" test of the very same control path."""
 
 import argparse
 import asyncio
 import csv
+import itertools
 import json
 import logging
 import math
@@ -22,6 +28,9 @@ _DATASETS = (Path.home() / 'datasets/hf/Hackthon-OOD', Path.home() / 'Hackthon/e
 DEFAULT_DATASET = next((p for p in _DATASETS if p.exists()), _DATASETS[0])
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
 MOTOR_IDS = tuple(range(1, 9))
+GRIPPER_ID = 8
+# M8 goal limits = min/max of the M8 `action` in Hackthon-OOD episode 1 (encoder steps).
+M8_GOAL_RANGE = (1230, 2822)
 # Moving to the first frame: slow, gentle profile (ST3215 units), and how long to wait for it.
 ALIGN_SPEED, ALIGN_ACCEL, ALIGN_TIMEOUT_S = 400, 10, 15.0
 ENCODER_MODULUS = 4096
@@ -91,6 +100,57 @@ def teleop_processes():
     return found
 
 
+class SmolVLARunner:
+    """Model inference = the action source in --policy mode (everything downstream is shared with replay).
+
+    Observation is built exactly like the training data: follower position_norm (8) as observation.state,
+    Station's recorded 224x224 JPEGs as observation.images.wrist / .third_person, the task prompt as text.
+    Returns n_action_steps actions (position fractions in [0, 1], same as dataset `action`)."""
+
+    IMAGE_KEYS = ('observation.images.wrist', 'observation.images.third_person')  # Station images[0], [1]
+
+    def __init__(self, path, device, task):
+        import torch
+        from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+        from lerobot.policies.factory import make_pre_post_processors
+        self.torch, self.task = torch, task
+        t0 = time.monotonic()
+        self.policy = SmolVLAPolicy.from_pretrained(str(path)).to(device).eval()
+        self.pre, self.post = make_pre_post_processors(
+            self.policy.config, str(path), preprocessor_overrides={'device_processor': {'device': device}})
+        cfg = self.policy.config
+        self.n_steps = cfg.n_action_steps
+        missing = set(self.IMAGE_KEYS) - set(cfg.input_features)
+        if missing or cfg.output_features['action'].shape != (len(MOTOR_IDS),):
+            raise ValueError(f'Checkpoint inputs/outputs do not match this robot (missing {missing})')
+        print(f'Policy loaded in {time.monotonic() - t0:.1f}s: chunk_size {cfg.chunk_size}, '
+              f'n_action_steps {self.n_steps}, task prompt {task!r}', flush=True)
+
+    def infer(self, state_norm, jpegs):
+        import io
+        import numpy as np
+        from PIL import Image
+        torch = self.torch
+        obs = {'observation.state': torch.tensor(state_norm, dtype=torch.float32), 'task': self.task}
+        for key, jpeg in zip(self.IMAGE_KEYS, jpegs):
+            arr = np.asarray(Image.open(io.BytesIO(jpeg)).convert('RGB'))
+            obs[key] = torch.from_numpy(arr.copy()).permute(2, 0, 1).float() / 255.0
+        with torch.inference_mode():
+            self.policy.reset()
+            chunk = self.post(self.policy.predict_action_chunk(self.pre(obs)))
+        chunk = chunk.reshape(-1, len(MOTOR_IDS)).float().cpu().numpy()[: self.n_steps]
+        return [tuple(min(1.0, max(0.0, float(v))) for v in row) for row in chunk]
+
+    def warmup(self):
+        t0 = time.monotonic()
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (224, 224)).save(buf, format='JPEG')
+        self.infer([0.5] * len(MOTOR_IDS), [buf.getvalue()] * 2)
+        print(f'Policy warm-up inference {1000 * (time.monotonic() - t0):.0f} ms', flush=True)
+
+
 def ideal_replay(reference, goals, fps, log):
     """Ideal zero-order hold with instantaneous motion after each sampled observation."""
     actual = reference[0]
@@ -99,7 +159,7 @@ def ideal_replay(reference, goals, fps, log):
         actual = target
 
 
-async def station_replay(args, reference, goals, fps, log):
+async def station_replay(args, reference, goals, fps, log, runner=None):
     # Use the same Station client, message decoder, and bus writer as the repo's teleop.
     sys.path.insert(0, str(args.repo / 'src/teleop'))
     from main import BusReader, new_station_client
@@ -113,6 +173,38 @@ async def station_replay(args, reference, goals, fps, log):
     reader = BusReader(client, label='follower')
     reader_task = asyncio.create_task(reader.run())
     commanded = False
+
+    # Policy mode: live observations from Station's recorder stream (the same frames the dataset was
+    # exported from). Frames only exist while follower torque is on.
+    observation = {'frame': None, 'stamp': 0}
+
+    async def follow_observations():
+        from target.gen_python.protobuf.drivers.inferences import normvla
+        queue = asyncio.Queue()
+        client.follow('inference/normvla', queue)
+        while True:
+            entry = await queue.get()
+            if entry is None:
+                raise RuntimeError('Station observation stream closed')
+            try:
+                observation['frame'] = normvla.FrameReader(entry.Data)
+                observation['stamp'] = time.monotonic_ns()
+            except Exception:
+                LOGGER.exception('Could not decode an observation frame')
+
+    obs_task = asyncio.create_task(follow_observations()) if runner else None
+
+    def latest_observation():
+        frame = observation['frame']
+        age_ms = (time.monotonic_ns() - observation['stamp']) / 1e6
+        if frame is None or age_ms > 300:
+            raise RuntimeError(f'No fresh observation from Station (age {age_ms:.0f} ms)')
+        joints = frame.get_joints()
+        images = frame.get_images()
+        if len(joints) != len(MOTOR_IDS) or len(images) != len(SmolVLARunner.IMAGE_KEYS):
+            raise RuntimeError(f'Observation has {len(joints)} joints / {len(images)} images, '
+                               f'expected {len(MOTOR_IDS)} / {len(SmolVLARunner.IMAGE_KEYS)}')
+        return [j.get_position_norm() for j in joints], [bytes(im.get_jpeg()) for im in images]
 
     def read_motors(*, enforce_protection=True):
         if reader_task.done():
@@ -179,11 +271,46 @@ async def station_replay(args, reference, goals, fps, log):
                 raise RuntimeError(f'First frame not reached within {ALIGN_TIMEOUT_S:.0f}s '
                                    f'(tolerance {args.start_tolerance} steps): {bad}. Replay not started.')
             await asyncio.sleep(1 / fps)
+        if runner is None:
+            then = 'Replaying ...'
+        elif args.max_steps is None:
+            then = 'Policy running — press Ctrl+C to stop (the arm holds its pose).'
+        else:
+            then = f'Policy running for {args.max_steps} steps (Ctrl+C stops earlier).'
         print(f'First frame aligned: max error {max(errors)} steps '
-              f'({max(errors) * 360 / ENCODER_MODULUS:.1f}°). Replaying ...', flush=True)
+              f'({max(errors) * 360 / ENCODER_MODULUS:.1f}°). {then}', flush=True)
 
         start = time.monotonic()
-        for index, (expected, target) in enumerate(zip(reference, goals)):
+        # GT replay: the recorded episode's length. Policy mode: no limit unless --max-steps was given —
+        # it runs until the user stops it with Ctrl+C (the arm then holds its pose).
+        total = len(goals) if runner is None else args.max_steps
+        pending = []  # policy mode: actions of the current chunk not yet executed
+        loop = asyncio.get_running_loop()
+        for index in (range(total) if total is not None else itertools.count()):
+            expected = reference[min(index, len(reference) - 1)]
+            if runner is None:
+                target = goals[index]
+            else:
+                if not pending:
+                    # Inference happens here, at the chunk boundary. The arm holds its last goal while
+                    # the model runs; the frame schedule restarts after it, so the inference time is
+                    # never counted as a missed control period.
+                    state_norm, jpegs = latest_observation()
+                    t_inf = time.monotonic()
+                    chunk = await loop.run_in_executor(None, runner.infer, state_norm, jpegs)
+                    inference_ms = 1000 * (time.monotonic() - t_inf)
+                    pending = [encoder_steps(a) for a in chunk]
+                    start = time.monotonic() - index / fps
+                    print(f'frame {index:4d}: inferred {len(pending)} actions in {inference_ms:.0f} ms', flush=True)
+                    # Sanity limit on the arm joints (gripper excluded: its goal is legitimately far from
+                    # its position while squeezing an object).
+                    present = [m.present_position for m in read_motors()]
+                    jumps = [step_distance(p, g) for p, g in zip(present[:7], pending[0][:7])]
+                    if max(jumps) > args.max_jump:
+                        worst = jumps.index(max(jumps)) + 1
+                        raise RuntimeError(f'Policy asked M{worst} to jump {max(jumps)} steps '
+                                           f'(> --max-jump {args.max_jump}); stopping.')
+                target = pending.pop(0)
             due = start + index / fps
             await asyncio.sleep(max(0.0, due - time.monotonic()))
             now = time.monotonic()
@@ -191,6 +318,9 @@ async def station_replay(args, reference, goals, fps, log):
                 raise RuntimeError(f'Replay missed a full frame period at frame {index}')
             motors = read_motors()
             actual = tuple(motor.present_position for motor in motors)
+            # M8 (gripper): clip the goal to its min/max.
+            m8_min, m8_max = M8_GOAL_RANGE
+            target = target[:GRIPPER_ID - 1] + (min(m8_max, max(m8_min, target[GRIPPER_ID - 1])),) + target[GRIPPER_ID:]
             log(index, now - start, expected, target, actual)
             commands = []
             for motor_id, motor, goal in zip(MOTOR_IDS, motors, target):
@@ -218,7 +348,9 @@ async def station_replay(args, reference, goals, fps, log):
         raise
     finally:
         reader_task.cancel()
-        await asyncio.gather(reader_task, return_exceptions=True)
+        if obs_task:
+            obs_task.cancel()
+        await asyncio.gather(reader_task, *([obs_task] if obs_task else []), return_exceptions=True)
 
 
 def main():
@@ -233,7 +365,20 @@ def main():
     parser.add_argument('--release-at-end', action='store_true',
                         help='Disable follower torque after a successful replay (default: hold the last pose)')
     parser.add_argument('--start-tolerance', type=int, default=20, help='Initial tolerance in encoder steps')
+    parser.add_argument('--start-frame', type=int, default=0,
+                        help='Frame of the episode to align to and start from (default 0)')
+    policy = parser.add_argument_group('policy mode (actions from a model instead of the dataset)')
+    policy.add_argument('--policy', type=Path,
+                        help='LeRobot SmolVLA checkpoint dir (e.g. ~/models/smolvla-best-5000-migrated); '
+                             'the episode then only provides the first-frame pose to align to')
+    policy.add_argument('--task', help='Prompt for the policy (default: the episode\'s task, e.g. "1")')
+    policy.add_argument('--device', default='cuda')
+    policy.add_argument('--max-steps', type=int, help='Stop after this many control steps (default: no limit, stop with Ctrl+C)')
+    policy.add_argument('--max-jump', type=int, default=800,
+                        help='Abort if a predicted arm-joint goal is this many steps from the current position')
     args = parser.parse_args()
+    if args.policy and not args.hardware:
+        parser.error('--policy needs --hardware (live observations come from Station)')
     if args.hardware and (not args.server or not args.follower_bus or args.follower_bus == 'auto'):
         parser.error('--hardware requires --server and an explicit --follower-bus serial')
     if args.start_tolerance < 0:
@@ -242,23 +387,40 @@ def main():
     trace = None
     try:
         rows, fps, task = read_episode(args.dataset, args.episode)
+        if not 0 <= args.start_frame < len(rows):
+            raise ValueError(f'--start-frame must be in 0–{len(rows) - 1} for episode {args.episode}')
+        # Everything (alignment pose, GT actions, reference for logging) starts at --start-frame.
+        rows = rows[args.start_frame:]
         reference = [encoder_steps(row['observation.state']) for row in rows]
         goals = [encoder_steps(row['action']) for row in rows]
-        mode = 'hardware' if args.hardware else 'ideal offline'
-        print(f'Episode {args.episode} | prompt {task} | {len(rows)} frames at {fps} Hz | {mode}', flush=True)
+        mode = ('policy ' + str(args.policy) if args.policy else 'hardware') if args.hardware else 'ideal offline'
+        print(f'Episode {args.episode} from frame {args.start_frame} | prompt {task} | {len(rows)} frames '
+              f'at {fps} Hz | {mode}', flush=True)
         print(f'Start pose (M1–M8, encoder steps): {reference[0]}', flush=True)
+        if args.csv:
+            args.csv.parent.mkdir(parents=True, exist_ok=True)
+            if args.csv.exists():  # never overwrite an earlier trace: add a timestamp instead
+                args.csv = args.csv.with_name(f'{args.csv.stem}_{time.strftime("%H%M%S")}{args.csv.suffix}')
+            print(f'Trace: {args.csv}', flush=True)
+        # Policy mode compares nothing: the trace only holds what the model commanded and where the arm was.
+        # GT replay additionally logs the recorded state and the error against it.
+        policy_mode = bool(args.policy)
+        columns = ('goal', 'actual') if policy_mode else ('reference', 'goal', 'actual', 'abs_error')
         if args.csv:
             trace = args.csv.open('x', newline='')
             writer = csv.writer(trace)
-            writer.writerow(['frame', 'elapsed_s', *(
-                f'{name}_m{i}' for name in ('reference', 'goal', 'actual', 'abs_error') for i in MOTOR_IDS)])
+            writer.writerow(['frame', 'elapsed_s', *(f'{name}_m{i}' for name in columns for i in MOTOR_IDS)])
         errors = []
 
         def log(frame, elapsed, expected, target, actual):
-            per_joint = [step_distance(a, b) for a, b in zip(expected, actual)]
-            errors.extend(per_joint)
+            if policy_mode:
+                row = [*target, *actual]
+            else:
+                per_joint = [step_distance(a, b) for a, b in zip(expected, actual)]
+                errors.extend(per_joint)
+                row = [*expected, *target, *actual, *per_joint]
             if trace:
-                writer.writerow([frame, f'{elapsed:.6f}', *expected, *target, *actual, *per_joint])
+                writer.writerow([frame, f'{elapsed:.6f}', *row])
                 trace.flush()
 
         if args.hardware:
@@ -268,11 +430,17 @@ def main():
                                    '— it would fight the replay for the follower.')
             if not (args.repo / 'src/teleop/main.py').is_file():
                 raise ValueError(f'ElRobot teleop sources not found under {args.repo}')
-            asyncio.run(station_replay(args, reference, goals, fps, log))
+            runner = None
+            if args.policy:
+                # Load and warm up before touching the arm, so the first chunk isn't slow.
+                runner = SmolVLARunner(args.policy.expanduser(), args.device, args.task or task)
+                runner.warmup()
+            asyncio.run(station_replay(args, reference, goals, fps, log, runner))
         else:
             ideal_replay(reference, goals, fps, log)
-        print(f'Mean absolute tracking error: {sum(errors) / len(errors):.1f} encoder steps; '
-              f'peak: {max(errors)} steps')
+        if errors:
+            print(f'Tracking error (actual vs. recorded episode): mean {sum(errors) / len(errors):.1f} steps '
+                  f'({sum(errors) / len(errors) * 360 / ENCODER_MODULUS:.1f}°), peak {max(errors)} steps')
     except KeyboardInterrupt:
         print('Replay interrupted.', file=sys.stderr)
         return 130
