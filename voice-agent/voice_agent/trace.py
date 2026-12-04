@@ -36,6 +36,11 @@ class RunLog:
         self._md.write(f"# Run {self.dir.name}\n")
         self.turn = 0
         self._t0 = time.time()
+        self._listeners: list = []
+
+    def subscribe(self, fn) -> None:
+        """fn(record_dict) is called after every event (e.g. to forward events to a web page)."""
+        self._listeners.append(fn)
 
     # ---- core --------------------------------------------------------------
     def new_turn(self) -> int:
@@ -59,6 +64,11 @@ class RunLog:
             self._events.flush()
             self._md.write(_md_line(rec))
             self._md.flush()
+        for fn in self._listeners:
+            try:
+                fn(rec)
+            except Exception:  # a UI problem must never break the robot loop
+                pass
 
     # ---- files -------------------------------------------------------------
     def path(self, *parts: str) -> Path:

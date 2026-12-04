@@ -98,6 +98,27 @@ The sim scenario dropdown (press D) switches the simulated kitchen between "chan
 Notes: the gesture model runs in the browser (needs internet once to load MediaPipe from jsDelivr).
 Webcam/mic only work on `localhost` or HTTPS, hence `--https` (self-signed: click through the browser warning once).
 
+## Claude backend (`--planner claude`, the default)
+Both input paths drive the Claude Code agent from [voice-agent/](../voice-agent/) instead of Gemini/rules:
+```bash
+uv sync --extra voice --extra claude
+uv run python -m kitchen_agent.app.claude_login                          # once: sign in Claude Code
+uv run --extra voice --extra claude python -m kitchen_agent.app          # → http://localhost:8000
+uv run python -m kitchen_agent.app --claude-camera webcam --claude-camera-index 4   # real camera
+```
+- The page has a **✋ Gesture mode / 🎙 Voice mode** switch (remembered in the browser). Gesture mode: the
+  step-by-step gesture order, mic off. Voice mode: gestures off; click **🎙 Talk**, speak, click again →
+  ElevenLabs STT → the text goes straight to Claude (any language; Claude answers in the same language).
+- Code: [claude_backend.py](../src/kitchen_agent/app/claude_backend.py). Every MCP call (tool + arguments +
+  result) is listed in the page's Conversation panel.
+- Claude's tools: `camera_capture` (random frame from the HF dataset by default, or the webcam:
+  `CAMERA_SOURCE` in `voice-agent/.env`), `ask_confirm` (the 👍/👎 step; `vla_execute` is refused in code
+  until the user said yes), `vla_execute(instruction, x, y)` (`VLA_POLICY=module:Class`, dummy by default).
+- Timeline shows the frame Claude looked at and the grasp point it chose; everything Claude says is spoken
+  (ElevenLabs) and shown as subtitles. Settings missing from the root `.env` are read from `voice-agent/.env`.
+- Traces: `logs/claude/<time>/` (frames, VLA requests, Claude's reasoning), see voice-agent/README.md.
+- Claude login: the `claude` CLI login (subscription) or `ANTHROPIC_API_KEY`.
+
 ## Real-arm setup (on site)
 1. Calibrate the tactile module first ([06-tactile.md](06-tactile.md)): gripper open/closed, thresholds.
 2. Record poses with the leader during teleop (`pose save` is read-only, safe alongside teleop):

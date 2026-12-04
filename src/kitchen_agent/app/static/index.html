@@ -116,6 +116,11 @@ main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(330px, 1fr)
 .btn { padding: 11px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }
 #micBtn.rec { background: var(--bad); border-color: var(--bad); color: #fff; animation: blink 1s infinite; }
 .heard { color: var(--muted); font-size: 13px; min-height: 1.3em; margin-top: 8px; }
+.modes { display: flex; gap: 8px; margin-bottom: 8px; }
+.modes .btn { flex: 1; font-weight: 700; }
+.modes .btn.on { border-color: var(--accent); background: var(--accent-soft); }
+body.mode-gesture #micBtn { display: none; }
+body.mode-voice #ring, body.mode-voice #canvas { display: none; }
 
 /* kitchen */
 .kitchen-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
@@ -159,6 +164,13 @@ details.card summary::-webkit-details-marker { display: none; }
 .msg.user { background: var(--user); align-self: flex-end; }
 .msg.sys { align-self: center; color: var(--muted); font-size: 12px; }
 .msg.err { align-self: center; color: var(--bad); font-size: 12px; }
+.msg.mcp { align-self: stretch; max-width: 100%; background: var(--panel2); border-left: 3px solid var(--accent);
+  border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.msg.mcp .args { color: var(--ink); }
+.msg.mcp .res { color: var(--muted); margin-top: 4px; }
+.msg.mcp .res.ok::before { content: "↳ "; color: var(--ok); }
+.msg.mcp .res.fail { color: var(--bad); }
+.msg.mcp .res.fail::before { content: "✕ "; }
 .msg .who { font: 10px var(--mono); color: var(--muted); display: block; letter-spacing: .1em; text-transform: uppercase; }
 
 /* receipt */
@@ -269,6 +281,10 @@ details.card summary::-webkit-details-marker { display: none; }
     </div>
 
     <div>
+      <div class="modes">
+        <button id="modeGesture" class="btn" data-i18n="modeGesture"></button>
+        <button id="modeVoice" class="btn" data-i18n="modeVoice"></button>
+      </div>
       <div class="talk">
         <button id="micBtn" class="btn"></button>
         <input id="textIn">
@@ -338,6 +354,8 @@ const I18N = {
   en: {
     tagline: "Wave or say it — your robot makes the tea.", stop: "✋ STOP", start: "Enable camera, mic & sound",
     camTag: "YOU · LIVE", send: "Send", talk: "🎙 Talk", listening: "⏺ Listening… click to send",
+    modeGesture: "✋ Gesture mode", modeVoice: "🎙 Voice mode",
+    voiceIdle: "Click 🎙 Talk, say what you want, click again to send.",
     placeholder: "…or type: “a drink please”, “green”, “two”, “cancel”",
     kitchen: "Kitchen", live: "LIVE", sim: "SIM", agentLoop: "Agent loop", conversation: "Conversation", close: "Close",
     tlEmpty: "Waiting for an order. Every look, grasp and decision shows up here.",
@@ -367,6 +385,8 @@ const I18N = {
   zh: {
     tagline: "挥挥手或说一句——机器人帮你泡茶。", stop: "✋ 停止", start: "开启摄像头、麦克风和声音",
     camTag: "你 · 实时", send: "发送", talk: "🎙 说话", listening: "⏺ 正在听… 点击发送",
+    modeGesture: "✋ 手势模式", modeVoice: "🎙 语音模式",
+    voiceIdle: "点 🎙 说话，说出你想要的，再点一下发送。",
     placeholder: "…或输入：“a drink please”、“green”、“two”、“cancel”",
     kitchen: "厨房", live: "实时", sim: "模拟", agentLoop: "智能体循环", conversation: "对话记录", close: "关闭",
     tlEmpty: "等待下单。每一次观察、抓取和决策都会显示在这里。",
@@ -400,6 +420,22 @@ const T = () => I18N[lang];
 let cfg = {}, busy = false, pending = null, lastSeq = 0, subtitleSet = false;
 let order = { step: "idle", order: {}, options: [] };
 let rec = null, chunks = [], micStream = null;
+// Input mode: "gesture" (hand gestures only, mic off) or "voice" (click-to-talk only, gestures off)
+let inputMode = localStorage.getItem("teamote.mode") || "gesture";
+function setMode(m) {
+  inputMode = m;
+  localStorage.setItem("teamote.mode", m);
+  if (m === "gesture" && rec) stopRec();
+  if (m === "voice" && order.step !== "idle") orderApi({ action: "cancel", source: "mode" });
+  document.body.classList.toggle("mode-gesture", m === "gesture");
+  document.body.classList.toggle("mode-voice", m === "voice");
+  $("modeGesture").classList.toggle("on", m === "gesture");
+  $("modeVoice").classList.toggle("on", m === "voice");
+  held = { name: null, since: 0 };
+  setRing(null, null, 0);
+  const c = $("canvas"); c.getContext("2d").clearRect(0, 0, c.width, c.height);
+  renderOrder();
+}
 
 function applyI18n() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -467,6 +503,29 @@ function addMsg(cls, text, who) {
   if (cls === "err" || cls === "sys") setHeard(text);
 }
 const setHeard = (t) => { $("heard").textContent = t; };
+// MCP tool calls (Claude backend): one card per call, filled in with the result when it arrives
+const mcpCards = {};
+function addMcp(ev) {
+  if (ev.phase === "call") {
+    const d = document.createElement("div");
+    d.className = "msg mcp";
+    const w = document.createElement("span"); w.className = "who"; w.textContent = "🔧 MCP · " + (ev.name || "?");
+    const a = document.createElement("div"); a.className = "args";
+    a.textContent = ev.input && Object.keys(ev.input).length ? JSON.stringify(ev.input, null, 1) : "{}";
+    d.append(w, a);
+    $("chat").append(d); $("chat").scrollTop = 1e9;
+    $("chatCount").textContent = ++chatN;
+    if (ev.id) mcpCards[ev.id] = d;
+  } else {
+    const d = mcpCards[ev.id];
+    if (!d) return;
+    const r = document.createElement("div");
+    r.className = "res " + (ev.is_error ? "fail" : "ok");
+    r.textContent = ev.text || "(empty)";
+    d.append(r); $("chat").scrollTop = 1e9;
+    delete mcpCards[ev.id];
+  }
+}
 function setSubtitle(text) {
   subtitleSet = true;
   const s = $("subtitle"); s.textContent = text;
@@ -491,6 +550,7 @@ function tilesFor(ph) {
     { gesture: "Thumb_Up", emoji: "👍", key: "yes", act: "yes" },
     { gesture: "Thumb_Down", emoji: "👎", key: "no", act: "no" }];
   if (ph === "making") return [{ gesture: "Open_Palm", emoji: "✋", key: "stop", act: "stop" }];
+  if (ph === "idle" && inputMode === "voice") return [];
   return (order.options || []).map((o) => ({ ...o, key: ph === "idle" ? "begin" : o.value, act: ph === "idle" ? "begin" : "pick" }));
 }
 const optLabel = (t) => T().opt[t.key] ?? t.label ?? t.key;
@@ -503,7 +563,8 @@ function renderOrder() {
   const soFar = [o.tea && T().opt[o.tea], o.sugar !== undefined && T().opt[o.sugar]].filter(Boolean).join(" · ");
   $("orderTitle").textContent = T().title[ph];
   $("orderSub").textContent = ph === "confirm" ? (pending?.question || "")
-    : (soFar && (ph === "tea" || ph === "sugar") ? T().soFar + soFar : T().sub[ph] || "");
+    : (soFar && (ph === "tea" || ph === "sugar") ? T().soFar + soFar
+       : (ph === "idle" && inputMode === "voice" ? T().voiceIdle : T().sub[ph] || ""));
   const tiles = tilesFor(ph);
   $("tiles").innerHTML = tiles.map((t, i) =>
     `<button class="tile${t.act === "stop" ? " stop" : ""}" data-i="${i}" data-g="${t.gesture}"><span class="e">${t.emoji}</span>` +
@@ -741,6 +802,7 @@ function handle(ev) {
     case "stop": addMsg("sys", T().stopped); showConfirm(null); break;
     case "idle": setBusy(false); showConfirm(null); break;
     case "error": addMsg("err", ev.text); break;
+    case "mcp": addMcp(ev); break;
     case "info": addMsg("sys quiet", ev.text); break;
     case "order":
       if (ev.step === "tea" && order.step === "idle") { closeReceipt(); mug = { present: true, upright: true, contents: [] }; mugDone = false; renderMug(false); }
@@ -773,6 +835,16 @@ function utterance(text, source) {
   if (!text) return;
   setHeard((source === "voice" ? T().heard : "") + `“${text}”`);
   if (/\bstop\b|停/i.test(text)) return stopRobot();
+  if (inputMode === "voice") {
+    if (pending) {
+      if (YES.test(text)) { SFX.yes(); return answer(true, source); }
+      if (NO.test(text)) { SFX.no(); return answer(false, source); }
+      return addMsg("sys", T().waitYesNo);
+    }
+    if (busy) return addMsg("sys", T().busy);
+    closeReceipt();
+    return request({ text, source });
+  }
   if (order.step !== "idle") {
     if (/\b(cancel|never ?mind|forget it)\b|取消/i.test(text)) { SFX.cancel(); return orderApi({ action: "cancel", source }); }
     return orderApi({ action: "say", text, source });
@@ -794,7 +866,7 @@ $("sendBtn").onclick = () => { utterance($("textIn").value, "text"); $("textIn")
 $("textIn").onkeydown = (e) => { if (e.key === "Enter") $("sendBtn").click(); };
 
 async function startRec() {
-  if (rec) return;
+  if (rec || inputMode !== "voice") return;
   if (!cfg.stt) { setHeard(T().sttOff); return; }
   micStream = micStream || await navigator.mediaDevices.getUserMedia({ audio: true });
   const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
@@ -883,7 +955,7 @@ function drawHands(result) {
 }
 function loop() {
   const v = $("video");
-  if (recognizer && v.readyState >= 2 && v.currentTime !== lastVideoTime) {
+  if (inputMode === "gesture" && recognizer && v.readyState >= 2 && v.currentTime !== lastVideoTime) {
     lastVideoTime = v.currentTime;
     const now = performance.now();
     const res = recognizer.recognizeForVideo(v, now);
@@ -934,7 +1006,10 @@ $("startBtn").onclick = startCamera;
     $("scenario").onchange = (e) => api("/api/scenario", { scenario: e.target.value });
   }
   setRing(null, null, 0);
+  $("modeGesture").onclick = () => setMode("gesture");
+  $("modeVoice").onclick = () => setMode("voice");
   applyI18n();
+  setMode(inputMode);
   setBusy(cfg.busy);
   startKitchenCam();
   pollEvents();

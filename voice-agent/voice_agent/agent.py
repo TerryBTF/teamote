@@ -64,13 +64,14 @@ BUILTIN_TOOLS = [
 
 
 class RobotAgent:
-    def __init__(self, robot_server, robot_tool_names: list[str], model: str, log: RunLog, cwd: str | None = None):
+    def __init__(self, robot_server, robot_tool_names: list[str], model: str, log: RunLog,
+                 cwd: str | None = None, extra_prompt: str = ""):
         self.log = log
         self.options = ClaudeAgentOptions(
             model=model,
             # "summarized" returns readable reasoning text (default on Opus 5.5 is "omitted" = empty)
             thinking={"type": "adaptive", "display": "summarized"},
-            system_prompt=SYSTEM_PROMPT + SCENE_PROMPT,
+            system_prompt=SYSTEM_PROMPT + SCENE_PROMPT + extra_prompt,
             mcp_servers={"robot": robot_server},
             allowed_tools=robot_tool_names,      # auto-approve robot tools
             disallowed_tools=BUILTIN_TOOLS,       # remove built-ins from context

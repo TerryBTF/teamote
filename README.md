@@ -114,7 +114,7 @@ Other controls:
 
 | Path | Contents |
 |---|---|
-| [src/kitchen_agent/](src/kitchen_agent/) | **TeaMote** app: order dialog, web page, server, and [claude_bridge.py](src/kitchen_agent/app/claude_bridge.py) (connects voice-agent's Claude to the app). The built-in sim kitchen and rule/Gemini planners are kept for offline rehearsal ([docs/07](docs/07-kitchen-agent.md)). |
+| [src/kitchen_agent/](src/kitchen_agent/) | **TeaMote** app: order dialog, web page, server, and [claude_backend.py](src/kitchen_agent/app/claude_backend.py) (connects voice-agent's Claude to the app: gesture/voice mode, ask_confirm, MCP calls shown in the conversation). The built-in sim kitchen and rule/Gemini planners are kept for offline rehearsal ([docs/07](docs/07-kitchen-agent.md)). |
 | [tests/](tests/) | Offline tests: guardrails, every sim scenario, order dialog, Gemini plumbing |
 | [voice-agent/](voice-agent/) | **The agent**: Claude Agent SDK session, `camera_capture` / `vla_execute` tools, camera sources, VLA policy interface. It also runs on its own as a terminal voice agent. |
 | [smolvla/](smolvla/) | SmolVLA fine-tuning notebook and policy config |

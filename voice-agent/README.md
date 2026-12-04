@@ -32,6 +32,10 @@ macOS 第一次运行会请求摄像头和麦克风权限，授权给终端即�
 
 场景说明写在 `agent.py` 的 `SCENE_PROMPT` 里：右边纸盒里有绿茶和红茶两包，抓取点是标签最顶上的 "ah" logo 中心。
 
+## 接 TeaMote 前端（手势 / 语音）
+
+仓库根目录的网页 app 可以用这个 agent 当后端：`uv run --extra voice --extra claude python -m kitchen_agent.app`（`--planner claude` 是默认值），打开 http://localhost:8000。页面上切换"手势模式 / 语音模式"，两条路径最后都交给这里的 `RobotAgent`。说明见 `docs/07-kitchen-agent.md` 的 "Claude backend" 一节，桥接代码在 `src/kitchen_agent/app/claude_backend.py`。
+
 ## Trace 日志
 
 每次启动程序会新建一个 `logs/<YYYYmmdd-HHMMSS>/` 文件夹（已 gitignore，可以用 `--log-dir` 或 `TRACE_DIR` 改位置）：

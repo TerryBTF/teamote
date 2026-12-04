@@ -2,7 +2,7 @@
 name = "voice-agent"
 version = "0.1.0"
 description = "Voice (ElevenLabs) -> Claude Agent SDK -> camera + VLA policy tools for ElRobot"
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.10"
 dependencies = [
     "claude-agent-sdk",
     "elevenlabs",
