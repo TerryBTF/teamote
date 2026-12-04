@@ -34,6 +34,19 @@ uv run python -m kitchen_agent.app --planner gemini
 - Shot 8 is what the judges care about most (the agent handles changes), so it is worth its own take.
 - Shots 10 and 11 come from the two phone clips (IMG_7019 / IMG_7029) and are already converted to mp4.
 
+## Rendered pieces (no new footage needed)
+
+```bash
+uv run --no-project --with playwright python video/render.py          # all shots + rough cut (~1 min)
+uv run --no-project --with playwright python video/render.py 1 13     # only re-render some shots
+```
+
+- Output goes to `data/video/build/`: `shot01.mp4` … `shot13.mp4` (1920×1080 / 30fps) and `rough_cut.mp4` (2:02, already in final timing)
+- Shots 1, 12 and 13 are animated title cards in the poster's style. Their text lives in [video/cards.html](../video/cards.html)
+- Shots 10 and 11 are the real footage, cropped to 16:9 with subtitles and a corner label burned in
+- 🎥 shots are placeholder cards that say what to shoot, plus the planned subtitle. Once the footage is shot, replace each card with it in the editor
+- Subtitles, durations and crop offsets are in `SHOTS` at the top of [video/render.py](../video/render.py)
+
 ## Editing
 
 Kdenlive (Linux) or CapCut. Cut the clips in table order, add subtitles and music, export at 1080p. If the video runs too long, cut shots 4 and 12 first.

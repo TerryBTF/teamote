@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Replay one ElRobot tea-bag demonstration offline or on NormaCore Station."""
+"""Replay one ElRobot episode (joint trajectory only, no images) offline or on NormaCore Station.
+
+Hardware mode: refuses to run while teleop runs, enables follower torque (position control), moves
+slowly to the first frame and requires every joint within --start-tolerance steps before replaying
+the recorded actions at the dataset fps. On abort it holds the current pose."""
 
 import argparse
 import asyncio
@@ -7,13 +11,19 @@ import csv
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import sys
 import time
 
 
-HACKTHON = Path.home() / 'Hackthon'
+# First dataset location that exists (team members keep it in different places).
+_DATASETS = (Path.home() / 'datasets/hf/Hackthon-OOD', Path.home() / 'Hackthon/elrobot-teabag-lerobot-v2.1')
+DEFAULT_DATASET = next((p for p in _DATASETS if p.exists()), _DATASETS[0])
+DEFAULT_REPO = Path(__file__).resolve().parents[1]
 MOTOR_IDS = tuple(range(1, 9))
+# Moving to the first frame: slow, gentle profile (ST3215 units), and how long to wait for it.
+ALIGN_SPEED, ALIGN_ACCEL, ALIGN_TIMEOUT_S = 400, 10, 15.0
 ENCODER_MODULUS = 4096
 # Follower calibration from the original ElRobot tea-bag Parquet recordings, M1–M8.
 RECORDED_RANGES = (
@@ -64,6 +74,23 @@ def step_distance(a, b):
     return min(distance, ENCODER_MODULUS - distance)
 
 
+def teleop_processes():
+    """PIDs of running teleop programs (they would fight the replay for the follower)."""
+    found = []
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            argv = [a.decode(errors='replace') for a in (proc / 'cmdline').read_bytes().split(b'\0') if a]
+            cwd = os.readlink(proc / 'cwd') if 'main.py' in argv else ''
+        except OSError:
+            continue
+        # our fork: ".../src/teleop/main.py"; norma-core example: "main.py" run inside st3215-remote-teleop-py
+        if any(a.endswith('teleop/main.py') for a in argv) or ('main.py' in argv and 'teleop' in cwd):
+            found.append(int(proc.name))
+    return found
+
+
 def ideal_replay(reference, goals, fps, log):
     """Ideal zero-order hold with instantaneous motion after each sampled observation."""
     actual = reference[0]
@@ -76,7 +103,7 @@ async def station_replay(args, reference, goals, fps, log):
     # Use the same Station client, message decoder, and bus writer as the repo's teleop.
     sys.path.insert(0, str(args.repo / 'src/teleop'))
     from main import BusReader, new_station_client
-    from commands import send_motor_commands
+    from commands import send_motor_commands, set_torque
     from config import MAX_DATA_AGE_NS, MotorConfig
     from mirror import MotorCommand, STATUS_VOLTAGE_BIT, speed_and_accel_for_distance
     from state import RAM_PRESENT_CURRENT, RAM_TORQUE_ENABLE, find_bus, parse_motor_state
@@ -126,17 +153,34 @@ async def station_replay(args, reference, goals, fps, log):
                 raise RuntimeError('No Station telemetry within 10 seconds')
             await asyncio.sleep(0.02)
 
-        # Verify the start pose from live feedback without moving the arm on startup.
-        for sample in range(4):
+        # Position control needs the servos' torque enabled (motor driven, holds its goal).
+        await set_torque(client, args.follower_bus, list(MOTOR_IDS), enable=True)
+        commanded = True
+        await asyncio.sleep(0.3)
+
+        # Move to the first frame under position control, slowly, then require alignment:
+        # every joint within --start-tolerance steps, stable over 4 consecutive samples.
+        start_pose = reference[0]
+        print(f'Moving follower to the first frame (speed {ALIGN_SPEED}) ...', flush=True)
+        await send([MotorCommand(motor_id=i, goal=g, speed=ALIGN_SPEED, accel=ALIGN_ACCEL)
+                    for i, g in zip(MOTOR_IDS, start_pose)])
+        deadline = time.monotonic() + ALIGN_TIMEOUT_S
+        aligned_samples = 0
+        while True:
             motors = read_motors()
             errors = [step_distance(motor.present_position, expected)
-                      for motor, expected in zip(motors, reference[0])]
-            if max(errors) > args.start_tolerance:
-                worst = errors.index(max(errors)) + 1
-                raise RuntimeError(f'Start pose differs by {max(errors)} steps at M{worst}. '
-                                   'Bring the follower to the printed start pose before replay.')
-            if sample < 3:
-                await asyncio.sleep(1 / fps)
+                      for motor, expected in zip(motors, start_pose)]
+            aligned_samples = aligned_samples + 1 if max(errors) <= args.start_tolerance else 0
+            if aligned_samples >= 4:
+                break
+            if time.monotonic() >= deadline:
+                bad = ', '.join(f'M{i}: {e} steps ({e * 360 / ENCODER_MODULUS:.1f}°)'
+                                for i, e in zip(MOTOR_IDS, errors) if e > args.start_tolerance)
+                raise RuntimeError(f'First frame not reached within {ALIGN_TIMEOUT_S:.0f}s '
+                                   f'(tolerance {args.start_tolerance} steps): {bad}. Replay not started.')
+            await asyncio.sleep(1 / fps)
+        print(f'First frame aligned: max error {max(errors)} steps '
+              f'({max(errors) * 360 / ENCODER_MODULUS:.1f}°). Replaying ...', flush=True)
 
         start = time.monotonic()
         for index, (expected, target) in enumerate(zip(reference, goals)):
@@ -158,6 +202,11 @@ async def station_replay(args, reference, goals, fps, log):
             if commands:
                 commanded = True
                 await send(commands)
+        if args.release_at_end:
+            await set_torque(client, args.follower_bus, list(MOTOR_IDS), enable=False)
+            print('Replay done; follower torque released.', flush=True)
+        else:
+            print('Replay done; follower holds the last pose (torque stays on).', flush=True)
     except (Exception, asyncio.CancelledError):
         if commanded:
             try:
@@ -174,13 +223,15 @@ async def station_replay(args, reference, goals, fps, log):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dataset', type=Path, default=HACKTHON / 'elrobot-teabag-lerobot-v2.1')
+    parser.add_argument('--dataset', type=Path, default=DEFAULT_DATASET)
     parser.add_argument('--episode', type=int, required=True, help='Episode number, starting at 1')
     parser.add_argument('--csv', type=Path, help='Optional new file for the tracking trace')
     parser.add_argument('--hardware', action='store_true', help='Send commands to the physical follower')
     parser.add_argument('--server', help='NormaCore Station address (hardware only)')
     parser.add_argument('--follower-bus', help='Explicit follower bus serial (hardware only)')
-    parser.add_argument('--repo', type=Path, default=HACKTHON / 'embodied-north-star-hackathon')
+    parser.add_argument('--repo', type=Path, default=DEFAULT_REPO)
+    parser.add_argument('--release-at-end', action='store_true',
+                        help='Disable follower torque after a successful replay (default: hold the last pose)')
     parser.add_argument('--start-tolerance', type=int, default=20, help='Initial tolerance in encoder steps')
     args = parser.parse_args()
     if args.hardware and (not args.server or not args.follower_bus or args.follower_bus == 'auto'):
@@ -211,6 +262,10 @@ def main():
                 trace.flush()
 
         if args.hardware:
+            running = teleop_processes()
+            if running:
+                raise RuntimeError(f'Teleop is running (pid {", ".join(map(str, running))}); stop it first '
+                                   '— it would fight the replay for the follower.')
             if not (args.repo / 'src/teleop/main.py').is_file():
                 raise ValueError(f'ElRobot teleop sources not found under {args.repo}')
             asyncio.run(station_replay(args, reference, goals, fps, log))

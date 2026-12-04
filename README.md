@@ -11,6 +11,7 @@ ElRobot leader/follower arm pair driven through NormaCore Station: hardware setu
 | [configs/99-station-cameras.rules](configs/99-station-cameras.rules) | udev rule so Station can open the USB cameras |
 | [configs/teleop_offsets.json](configs/teleop_offsets.json) | Per-joint leader→follower angle offsets for this arm pair |
 | [src/kitchen_agent/](src/kitchen_agent/) | **Demo app.** Gesture/voice order dialog → Gemini agent → arm; `uv sync --extra voice && uv run python -m kitchen_agent.app` → http://localhost:8000 — see [docs/07-kitchen-agent.md](docs/07-kitchen-agent.md) |
+| [docs/08-demo-video.md](docs/08-demo-video.md) | Demo video script (shot list, subtitles, what is still to shoot) |
 | [src/teleop/](src/teleop/) | Teleop (fork of the norma-core example): angle mapping, offsets, gripper range — see [CHANGES.md](src/teleop/CHANGES.md) |
 | [scripts/record_episodes.py](scripts/record_episodes.py) | **Recording.** SPACE starts/ends each episode, `q` exports to `~/datasets/<name>.parquet` + mp4; warns if Station stops recording |
 | [scripts/episode_monitor.py](scripts/episode_monitor.py) | Live episode start / stillness / end while recording (time-based splitting) |
