@@ -1,0 +1,26 @@
+# 相对路径以运行命令时的工作目录为基准。
+common:
+  dataset_root: ../data/lerobot_v21  # 改成包含 meta/info.json 的目录
+  steps: 5000
+  num_workers: 2
+  save_every: 1000
+  log_every: 20
+  seed: 0
+
+smolvla:
+  output: checkpoints/smolvla
+  base_checkpoint: lerobot/smolvla_base
+  batch_size: 8
+  lr: 0.0001
+  warmup_steps: 1000
+
+dp:
+  output: checkpoints/dp
+  device: auto
+  batch_size: 16
+  lr: 0.0002
+  warmup_steps: 500
+  horizon: 16
+  diffusion_steps: 100
+  image_size: 96
+  unet_widths: [64, 128, 256]

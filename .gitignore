@@ -26,3 +26,8 @@ __pycache__/
 
 # agent run traces + camera frames (keep locally; copy good ones into docs if needed)
 logs/runs/
+
+# local clone of the HF dataset BTF66/elrobot-teabag (datasets live on the Hub)
+elrobot-teabag/
+# python build metadata
+*.egg-info/
