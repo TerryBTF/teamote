@@ -2,6 +2,11 @@
 
 Team OOD · Benelux Robotics Hackathon 2026 · *Embodied with North Star* track.
 
+[![TeaMote demo video](https://img.youtube.com/vi/CiTRjBiUMGI/maxresdefault.jpg)](https://youtu.be/CiTRjBiUMGI)
+
+▶ **[Watch the demo on YouTube](https://youtu.be/CiTRjBiUMGI)** (1:45). It shows two real runs: a voice order, and a
+gesture order where black tea has run out.
+
 You show a hand gesture (or speak) to an iPhone. TeaMote asks which tea and how much sugar. Then a **Claude Code
 agent** ([voice-agent](voice-agent/), Claude Agent SDK) takes over:
 1. It looks at the table through the camera.
@@ -15,6 +20,8 @@ iPhone (Safari web app) ──USB──► laptop: TeaMote app ──► Claude 
   gestures · voice                order dialog · STOP     camera_capture · ask_confirm ·        (Station)
                                   confirm gate             vla_execute(x, y) · say      (replay / SmolVLA)
 ```
+
+![TeaMote poster: how it works](poster/teamote_poster.png)
 
 ## 1. Setup (once, on the laptop: Ubuntu or macOS)
 
@@ -129,7 +136,7 @@ Other controls:
 | [src/teleop/](src/teleop/) | Leader → follower teleop ([changes](src/teleop/CHANGES.md)) |
 | [scripts/](scripts/) | Recording (`record_episodes.py`), replay, teleop diagnostics, bus probe, setup check |
 | [docs/08-demo-video.md](docs/08-demo-video.md), [video/](video/) | Demo video script and renderer |
-| [poster/](poster/) | Poster |
+| [poster/](poster/) | Poster ([PDF](poster/teamote_poster.pdf)) |
 
 ### Teleop and data recording
 
