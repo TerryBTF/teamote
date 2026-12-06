@@ -4,8 +4,8 @@ For each motor: leader % of its calibrated arc, the follower goal teleop would c
 the follower's actual position, and the error (steps and degrees). Also shows current and whether
 the follower is likely being held by the over-current protection.
 
-    cd ~/norma-core/software/station/examples/st3215-remote-teleop-py
-    uv run python ~/Documents/embodied-north-star-hackathon/scripts/teleop_align.py [--watch]
+    # from the repository root
+    uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py python scripts/teleop_align.py [--watch]
 """
 
 import argparse

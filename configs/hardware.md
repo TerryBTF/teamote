@@ -1,4 +1,4 @@
-# On-site hardware map (2026-12-03)
+# Hardware map (on site, 3–4 Dec 2026)
 
 | Role | Port | Bus serial (Station) | by-id | Rail | Motors |
 |---|---|---|---|---|---|
@@ -9,11 +9,17 @@
 Re-check with `scripts/probe_buses.py` (prints voltage per bus).
 
 ## Cameras
-| Device | Name | USB id | USB path |
-|---|---|---|---|
-| `/dev/video2` | USB Camera (CN02KX4NLG…) — **wrist cam** (sees gripper jaws); Station id `7749:521:3:8` | `1e45:0209` | 1.4.1 |
-| `/dev/video4` | KD-USB Cameras (Sonix) — table cam?; Station id `11391:19040:3:9`; streams at 10 FPS but frames are **black** (check lens cap / aim / light) | `2c7f:4a60` | 1.4.2 |
-| `/dev/video0` | Integrated laptop camera (not used) | `30c9:00a6` | — |
+| Camera | Role | Notes |
+|---|---|---|
+| USB Camera (`1e45:0209`) | **wrist** (sees the gripper jaws) | Station id `7749:521:<bus>:<addr>` |
+| Trust Full HD Webcam | **table** (third person) | the camera Claude points in (`STATION_CAMERAS=table=Trust,...`) |
+| Integrated laptop camera | not used | |
+
+Station streams both robot cameras (`usb-video`, resized to 224 px). The agent matches them by product name
+(`STATION_CAMERAS` in `voice-agent/.env`), and `run_remote_policy.py` takes them by NormVLA slot
+(`--camera-slots`, check with `--preview-image`). If the robot cameras share a USB 2 bus with the laptop camera,
+the laptop camera can't start while Station streams them (`No space left on device`): plug the robot cameras into
+another USB controller.
 
 Station's `usb-video` driver opens cameras through libusb, so it needs `configs/99-station-cameras.rules`
 installed (otherwise the log shows `Failed to open device for camera ...: -3`).
@@ -25,8 +31,9 @@ The norma-core example maps each joint by **% of calibrated arc**; when the two 
 The gripper (M8) is binary by default: leader opened > 20 % → follower open (2822), else closed (1230);
 `--gripper-proportional` makes it follow proportionally.
 ```bash
+# from the repository root
 uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py \
-  python ~/Documents/embodied-north-star-hackathon/src/teleop/main.py \
+  python src/teleop/main.py \
   --leader-server localhost --leader-bus 5B61034821 --follower-server localhost --follower-bus 5B61034577
 ```
 Offsets: `configs/teleop_offsets.json` is used automatically. To capture new ones, stop teleop, then run the same
@@ -41,7 +48,7 @@ instead (dry run first, then `--apply`):
 python scripts/calibration_sync.py restore --calibration configs/follower_calibration_2026-12-03.json
 ```
 
-Note: while Station runs, it detaches the kernel UVC driver, so `/dev/video2`/`/dev/video4` disappear.
+Note: while Station runs, it detaches the kernel UVC driver, so the robot cameras' `/dev/video*` devices disappear.
 Stop Station to use the cameras with LeRobot/OpenCV. Station camera ids are `vid:pid:bus:addr` (decimal),
 so they change if the camera is replugged into another port.
 

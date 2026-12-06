@@ -6,8 +6,7 @@
   # Gemini agent on the simulated kitchen (needs GEMINI_API_KEY or Vertex env vars)
   uv run python -m kitchen_agent --scenario no_black_tea --task "black tea please"
 
-  # real arm + real table camera (stop Station's usb-video first so OpenCV can open the camera)
-  uv run python -m kitchen_agent --robot station --camera /dev/video4 --gesture one
+--robot station needs src/tactile.py, which is not in this repository (see docs/07-kitchen-agent.md).
 """
 
 from __future__ import annotations

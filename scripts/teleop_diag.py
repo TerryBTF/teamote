@@ -2,8 +2,8 @@
 
 Run while teleop is running, then move the leader normally (big and small moves) for the whole window:
 
-    cd ~/norma-core/software/station/examples/st3215-remote-teleop-py
-    uv run python ~/Documents/embodied-north-star-hackathon/scripts/teleop_diag.py --seconds 40
+    # from the repository root
+    uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py python scripts/teleop_diag.py --seconds 40
 
 For every joint it reports:
   lag      time shift (ms) that best aligns follower motion to leader motion

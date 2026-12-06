@@ -10,8 +10,8 @@ dataset-generator (norma-core/software/station/bin/dataset-generator/internal/ep
 This script applies the same rule live to the follower bus so you can see where you are.
 Run (with teleop already running in another terminal):
 
-    cd ~/norma-core/software/station/examples/st3215-remote-teleop-py
-    uv run python ~/Documents/embodied-north-star-hackathon/scripts/episode_monitor.py --duration 20
+    # from the repository root
+    uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py python scripts/episode_monitor.py --duration 20
 
 Use the same --duration / --min-commands you will pass to dataset-generator.
 """

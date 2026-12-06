@@ -8,8 +8,8 @@ Keys:  SPACE start / end episode     x  discard the last finished episode     q 
        (Ctrl+C also quits and exports; already-finished episodes are never lost — they are in episodes.json)
 
 Run with teleop already running in another terminal:
-    cd ~/norma-core/software/station/examples/st3215-remote-teleop-py
-    uv run --with pyarrow python ~/Documents/embodied-north-star-hackathon/scripts/record_episodes.py \
+    # from the repository root
+    uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py --with pyarrow python scripts/record_episodes.py \
         --name pen_in_cup --task "put the pen into the cup"
 
 Re-export later (e.g. different task text) without re-recording:

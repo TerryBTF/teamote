@@ -1,62 +1,111 @@
-# voice_agent: 语音 → Claude → camera / VLA policy
+# voice_agent: voice → Claude → camera / VLA policy
 
 ```
- 语音输入 ──► ElevenLabs STT ──text──► Claude (Agent SDK = Claude Code 当库用)
- 语音输出 ◄── ElevenLabs TTS ◄─text──┘     │  进程内 MCP 工具
-                                          ├─ camera_capture()            → image + frame_id + size
-                                          └─ vla_execute(instruction,x,y,frame_id) → {success, message}
+ voice in  ──► ElevenLabs STT ──text──► Claude (Agent SDK = Claude Code used as a library)
+ voice out ◄── ElevenLabs TTS ◄─text──┘     │  in-process MCP tools
+                                           ├─ camera_capture(view)                      → image + frame_id + size
+                                           ├─ vla_execute(instruction, x, y | side, frame_id) → {success, message}
+                                           └─ ask_confirm(question)  (only when run from the TeaMote app)
 ```
 
-一个 Python 进程跑完全部流程。工具用 `create_sdk_mcp_server` 注册，属于进程内 MCP：不用另起 MCP server 进程，也不走 stdio。对 Claude 来说它们就是 MCP 工具，对你来说就是普通 async 函数。
+One Python process runs everything. The tools are registered with `create_sdk_mcp_server`, so they are in-process
+MCP tools: no separate MCP server process and no stdio. To Claude they are MCP tools; to you they are ordinary async
+functions.
 
-## 运行
+## Run
 
 ```bash
 cd voice-agent
-cp .env.example .env          # 填 ELEVENLABS_API_KEY；Claude 用已登录的 claude CLI 或 ANTHROPIC_API_KEY
+cp .env.example .env          # set ELEVENLABS_API_KEY; Claude uses the logged-in claude CLI or ANTHROPIC_API_KEY
 uv sync --python 3.12
-uv run voice-agent --text     # 先用键盘测：Claude + camera + DummyVLAPolicy
-uv run voice-agent            # 语音模式：Enter 开始说话，Enter 结束
+uv run voice-agent --text     # keyboard first: Claude + camera + DummyVLAPolicy
+uv run voice-agent            # voice mode: Enter starts speaking, Enter ends
 ```
 
-macOS 第一次运行会请求摄像头和麦克风权限，授权给终端即可。
+On macOS the first run asks for camera and microphone access; grant it to the terminal.
 
-## 相机来源：数据集模式（默认）
+From the repository root, `uv sync --extra claude` installs this package into the TeaMote app's environment.
 
-不接机器人也能测。`CAMERA_SOURCE=dataset` 时，`camera_capture` 会从 HF 数据集 `FN8211/Hackthon-OOD` 的 `observation.images.third_person` 里随机抽一帧（第一次用到某个 episode 时自动下载，之后走缓存）。
+## Camera sources
 
-- 原图 224×224，放大到 672×672 后给 Claude 看。Claude 在 672 的图上给坐标，`vla_execute` 自动换算回 224 的原图坐标交给 policy（`req.target_xy`），日志里两种坐标都有。
-- 同一轮对话里场景固定，用户每说一句新话才换一个新场景。
-- `DATASET_FRAME_MODE=start` 只从每个 episode 开头几帧抽（机械臂还没挡住茶包），`random` 是任意一帧。
-- 真机动作（暂代 VLA）：`VLA_POLICY=voice_agent.replay_policy:ReplayVLAPolicy`。`vla_execute(instruction, side)`：Claude 在 table 相机画面里认出想要的茶在盒子的左边还是右边，传 `side=left|right`；回放对应位置录好的轨迹（`VLA_REPLAY_SIDES=left=29,right=1`；数据集 task "1" 都是抓右边、task "2" 都是抓左边）。用 `scripts/replay_episode.py`：先慢速对齐首帧，再按 10 Hz 回放，✋/stop 立即停住保持姿态。盒子要摆在录制时的位置。teleop 运行时会拒绝执行。`VLA_REPLAY_DRY_RUN=1` 只算不动。
-- 接机器人摄像头（真机用这个）：`CAMERA_SOURCE=station`。机器人的 USB 摄像头被 NormaCore Station 占用，不是 `/dev/video*`，所以从 Station 的 usbvideo 队列读帧。`STATION_CAMERAS=table=Trust,wrist=USB Camera` 按产品名匹配，第一个视角（table）是 `vla_execute` 指点用的；`camera_capture` 可以带 `view=wrist` 看夹爪视角。检查：`uv run python -m voice_agent.camera --save /tmp/cams`。摄像头重新插拔后要重启 Station。
-- 接真摄像头：`CAMERA_SOURCE=webcam` 或 `--camera-source webcam`。
+`CAMERA_SOURCE` in `.env` (or `--camera-source`) picks where `camera_capture` gets its frames.
 
-场景说明写在 `agent.py` 的 `SCENE_PROMPT` 里：右边纸盒里有绿茶和红茶两包，抓取点是标签最顶上的 "ah" logo 中心。
+**`dataset` (the default)** works without a robot. `camera_capture` takes a random frame from
+`observation.images.third_person` in the HF dataset `FN8211/Hackthon-OOD`. An episode is downloaded the first time
+it is used and cached after that.
+- The frames are 224×224 and are upscaled to 672×672 for Claude. Claude points in the 672 image, and `vla_execute`
+  maps the point back to the 224 frame for the policy (`req.target_xy`). The log has both.
+- The scene stays the same within one turn; each new user message gets a new scene.
+- `DATASET_FRAME_MODE=start` only picks from the first frames of each episode (before the arm hides the tea bags);
+  `random` picks any frame.
 
-## 接 TeaMote 前端（手势 / 语音）
+**`station`** reads the robot's cameras on the real robot. Station holds those USB cameras, so they are not
+`/dev/video*` devices; the frames come from Station's usbvideo queues.
+- `STATION_CAMERAS=table=Trust,wrist=USB Camera` matches cameras by product name. The first view (table) is the one
+  Claude points in for `vla_execute`; `camera_capture` can take `view=wrist` for the gripper view.
+- Check with `uv run python -m voice_agent.camera --save /tmp/cams`.
+- Restart Station after replugging a camera.
 
-仓库根目录的网页 app 可以用这个 agent 当后端：`uv run --extra voice --extra claude python -m kitchen_agent.app`（`--planner claude` 是默认值），打开 http://localhost:8000。页面上切换"手势模式 / 语音模式"，两条路径最后都交给这里的 `RobotAgent`。说明见 `docs/07-kitchen-agent.md` 的 "Claude backend" 一节，桥接代码在 `src/kitchen_agent/app/claude_backend.py`。
+**`webcam`** uses a local camera through OpenCV (`CAMERA_INDEX`).
 
-## Trace 日志
+The scene description is `SCENE_PROMPT` in `agent.py`: a paper box on the right holds a green tea and a black tea
+packet, and the grasp point is the centre of the "ah" logo at the top of the label.
 
-每次启动程序会新建一个 `logs/<YYYYmmdd-HHMMSS>/` 文件夹（已 gitignore，可以用 `--log-dir` 或 `TRACE_DIR` 改位置）：
+## Policies
+
+`VLA_POLICY=module:Class` in `.env` picks the `VLAPolicy` that `vla_execute` runs. Empty means `DummyVLAPolicy`,
+which doesn't move the arm.
+
+**`voice_agent.replay_policy:ReplayVLAPolicy`** replays recorded teleop episodes on the real arm.
+- With this policy, `vla_execute` takes `side=left|right` instead of a point: Claude finds the requested tea in the
+  table camera image and says which slot of the box it is in.
+- Each side replays one recorded episode (`VLA_REPLAY_SIDES=left=29,right=1`). In the dataset, task "1" always picks
+  from the right slot and task "2" from the left.
+- It runs through `scripts/replay_episode.py`: a slow move to the first pose, then the recorded actions at 10 Hz.
+  ✋ / "stop" halts it at once and the arm holds its pose.
+- The box must stand where it stood during recording. It refuses to run while teleop is running.
+- `VLA_REPLAY_DRY_RUN=1` computes the replay without moving the arm.
+
+For a learned policy, see [Writing a VLA policy](#writing-a-vla-policy) below, and
+[scripts/run_remote_policy.py](../scripts/run_remote_policy.py) for a runner tested on the arm.
+
+## TeaMote front end (gestures / voice)
+
+The web app in the repository root can use this agent as its backend: `uv run python -m kitchen_agent.app`
+(`--planner claude` is the default), then open http://localhost:8000. The page switches between gesture mode and
+voice mode; both end up in this package's `RobotAgent`. See the "Claude backend" section of
+[docs/07-kitchen-agent.md](../docs/07-kitchen-agent.md); the bridge is
+[src/kitchen_agent/app/claude_backend.py](../src/kitchen_agent/app/claude_backend.py).
+
+## Trace logs
+
+Every start creates a `logs/<YYYYmmdd-HHMMSS>/` folder (git-ignored; change it with `--log-dir` or `TRACE_DIR`):
 
 ```
 logs/20261203-142526/
-├── trace.md          # 人能看的时间线，图片直接内嵌（VS Code 里 Markdown 预览打开）
-├── events.jsonl      # 每个事件一行 JSON，方便写脚本分析
-├── camera/           # 每次 camera_capture 拍的图：t001_<frame_id>.jpg
-├── audio/            # t001_user.wav（麦克风原声）、t001_reply.wav（TTS 输出）
-└── vla/t001_ab12cd/  # 每次 vla_execute：request.jpg（标出抓取点）、request.json、result.json
-                      # 你的 VLAPolicy 也可以往 req.log_dir 里写每一步的图/动作
+├── trace.md          # readable timeline with the images inline (open the Markdown preview in VS Code)
+├── events.jsonl      # one JSON event per line, for scripts
+├── camera/           # every camera_capture image: t001_<frame_id>.jpg
+├── audio/            # t001_user.wav (microphone), t001_reply.wav (TTS output)
+└── vla/t001_ab12cd/  # every vla_execute: request.jpg (grasp point marked), request.json, result.json
+                      # your VLAPolicy can also write per-step images and actions into req.log_dir
 ```
 
-记录的事件：用户语音和转写（含 STT 延迟）、Claude 的 thinking 摘要、Claude 的回复、每次工具调用的参数和返回、每轮的 token 用量和费用、TTS 文本和延迟、VLA 请求和结果、错误。`claude_result` 里有 `session_id`，Claude Code 自己的完整 transcript 在 `~/.claude/projects/` 下对应的 `<session_id>.jsonl`。
+The events are:
+- the user's speech and its transcript (with STT latency)
+- Claude's thinking summary and replies
+- every tool call with its arguments and result
+- token usage and cost per turn
+- TTS text and latency
+- VLA requests and results
+- errors
 
-## 你要实现的：VLA policy
+`claude_result` has the `session_id`; Claude Code's own full transcript is the matching `<session_id>.jsonl` under
+`~/.claude/projects/`.
 
-见 `voice_agent/vla_policy.py`。继承 `VLAPolicy`，实现 `execute()`：
+## Writing a VLA policy
+
+See `voice_agent/vla_policy.py`. Subclass `VLAPolicy` and implement `execute()`:
 
 ```python
 # my_policy.py
@@ -64,46 +113,53 @@ from voice_agent.vla_policy import VLAPolicy, VLARequest, VLAResult
 
 class SmolVLAPolicy(VLAPolicy):
     def load(self):
-        ...  # 加载权重、连接 Station
+        ...  # load weights, connect to Station
 
     def execute(self, req: VLARequest, get_frame, should_stop) -> VLAResult:
-        # req.instruction            Claude 写的指令，例如 "pick up the red cup"
-        # req.target_xy              抓取点像素坐标 (x, y)，坐标系是 req.frame
-        # req.target_xy_normalized   归一化到 0..1
-        # req.image_size / req.frame Claude 指点时看到的那一帧（BGR）
-        # get_frame()                取一帧新图（同一相机、同样缩放）
-        # should_stop()              Ctrl+C 或退出时变为 True，必须检查
-        # req.log_dir                这次调用的日志目录，可以存每一步的帧和动作
+        # req.instruction            the instruction Claude wrote, e.g. "pick up the red cup"
+        # req.target_xy              grasp point in pixels (x, y), in the coordinates of req.frame
+        # req.target_xy_normalized   the same, normalised to 0..1
+        # req.image_size / req.frame the frame Claude pointed in (BGR)
+        # get_frame()                a new frame (same camera, same scaling)
+        # should_stop()              becomes True on Ctrl+C or exit; must be checked
+        # req.log_dir                log folder for this call; store per-step frames and actions here
         ...
         return VLAResult(True, "grasped the red cup")
 
     def shutdown(self):
-        ...  # 保持或回到 home 位，不要直接断扭矩让手臂掉下来
+        ...  # hold the pose or go home; don't just drop torque and let the arm fall
 ```
 
-然后在 `.env` 里设置 `VLA_POLICY=my_policy:SmolVLAPolicy`。这个模块要能被 import：放在本目录下，或者设好 `PYTHONPATH`。
+Then set `VLA_POLICY=my_policy:SmolVLAPolicy` in `.env`. The module must be importable: put it in this folder, or
+set `PYTHONPATH`.
 
-约定：
-- `execute` 在 worker 线程里运行，可以阻塞。同一时间只会有一个 `execute` 在跑（基类负责串行化）。
-- 抛出的异常会被捕获，变成 `success=False` 的结果返回给 Claude，不会让程序崩掉。
-- `message` 会原样给 Claude 读，写清楚失败原因（比如 "gripper closed on nothing"），Claude 才能决定要不要重试。
-- 安全限位（`--max-delta-ticks`、电流阈值）在你发 Station 指令的地方保留。
+Rules:
+- `execute` runs in a worker thread and may block. Only one `execute` runs at a time (the base class serialises them).
+- Exceptions are caught and returned to Claude as a `success=False` result; the program doesn't crash.
+- Claude reads `message` as is. Say clearly why something failed (e.g. "gripper closed on nothing"), so Claude can
+  decide whether to retry.
+- Keep the safety limits (`--max-delta-ticks`, current thresholds) where you send Station commands.
 
-## 文件
+## Files
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `main.py` | 主循环：listen → agent.ask → speak |
-| `agent.py` | `ClaudeSDKClient` 会话、system prompt 和场景说明（`SCENE_PROMPT`）；禁用 Bash/Read 等内置工具 |
-| `tools.py` | `camera_capture` / `vla_execute` 两个 MCP 工具 |
-| `camera.py` | `Camera`（摄像头）和 `DatasetCamera`（从 HF 数据集随机抽帧），按 frame_id 缓存最近 20 帧 |
-| `voice.py` | ElevenLabs Scribe STT + TTS（PCM 直接播放，不依赖 ffmpeg） |
-| `vla_policy.py` | `VLAPolicy` 接口和 `DummyVLAPolicy` |
-| `trace.py` | `RunLog`：每次运行的日志目录、events.jsonl、trace.md |
+| `main.py` | Main loop: listen → agent.ask → speak |
+| `agent.py` | `ClaudeSDKClient` session, system prompt and scene description (`SCENE_PROMPT`); built-in tools such as Bash and Read are disabled |
+| `tools.py` | MCP tools `camera_capture`, `vla_execute` and (from the app) `ask_confirm` |
+| `camera.py` | `Camera` (local webcam), `DatasetCamera` (random frames from the HF dataset) and `StationCamera` (robot cameras through Station); the last 20 frames are kept by frame_id |
+| `voice.py` | ElevenLabs Scribe STT + TTS (PCM played directly, no ffmpeg needed) |
+| `vla_policy.py` | `VLAPolicy` interface and `DummyVLAPolicy` |
+| `replay_policy.py` | `ReplayVLAPolicy`: replays recorded episodes on the real arm |
+| `trace.py` | `RunLog`: per-run log folder, events.jsonl, trace.md |
 
-## 为什么用进程内 MCP（不是独立 MCP server，也不是自己写 function call 循环）
+## Why in-process MCP (not a separate MCP server, and not a hand-written function-calling loop)
 
-- Agent SDK 的 MCP 工具就是 Claude Code 自己的工具调用机制，比较稳定。图像结果、多轮上下文、工具循环都由 SDK 处理。
-- 进程内不用管子进程和 stdio，相机句柄和 policy 对象可以直接共享，Ctrl+C 时也能直接停 policy。
-- 如果以后想换成直接调 Messages API（延迟更低、少一层 CLI），`tools.py` 里的两个函数体可以原样搬过去。
-- 模型通过 `CLAUDE_MODEL` 配置，默认 `claude-opus-5-5`。语音场景嫌慢可以换成 `claude-sonnet-5-5`。
+- The Agent SDK's MCP tools are Claude Code's own tool-calling mechanism, which is stable. Image results, multi-turn
+  context and the tool loop are handled by the SDK.
+- In-process means no subprocess or stdio to manage. The camera handle and the policy object are shared directly,
+  and Ctrl+C can stop the policy directly.
+- To switch to the Messages API later (lower latency, one layer less than the CLI), the function bodies in
+  `tools.py` can move over unchanged.
+- The model is set with `CLAUDE_MODEL`, default `claude-opus-5-5`. If it's too slow for voice, try
+  `claude-sonnet-5-5`.

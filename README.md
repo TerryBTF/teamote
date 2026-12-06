@@ -18,7 +18,7 @@ It reports back by voice and adapts when the table isn't as expected.
 ```
 iPhone (Safari web app) ──USB──► laptop: TeaMote app ──► Claude Code agent (voice-agent) ──► policy ──────► ElRobot arm
   gestures · voice                order dialog · STOP     camera_capture · ask_confirm ·        (Station)
-                                  confirm gate             vla_execute(x, y) · say      (replay / SmolVLA)
+                                  confirm gate             vla_execute                  (replay / SmolVLA)
 ```
 
 ![TeaMote poster: how it works](poster/teamote_poster.png)
@@ -40,7 +40,6 @@ Never commit `.env` files.
 See [voice-agent/README.md](voice-agent/README.md).
 
 For the real arm: Station, the camera udev rule and the arm ports are in [configs/hardware.md](configs/hardware.md).
-The arm poses the agent uses are recorded as described in [docs/07-kitchen-agent.md](docs/07-kitchen-agent.md).
 
 ## 2. Run the demo (iPhone on a cable)
 
@@ -54,9 +53,9 @@ The arm poses the agent uses are recorded as described in [docs/07-kitchen-agent
 **b. Start TeaMote on the laptop**, *after* the cable is connected:
 
 ```bash
-# demo: Claude Code agent + live table camera + VLA policy from voice-agent/.env (Station running)
-uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 \
-  --planner claude --claude-camera webcam --claude-camera-index 4
+# demo: Claude Code agent + robot cameras + VLA policy from voice-agent/.env
+# (Station running, CAMERA_SOURCE=station in voice-agent/.env)
+uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 --planner claude
 
 # Claude agent without the robot: dataset camera frames + DummyVLAPolicy
 uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 --planner claude
@@ -66,7 +65,8 @@ uv run python -m kitchen_agent.app --https --host 0.0.0.0 --port 8443 --planner 
 ```
 
 It prints every address it can be reached on. Use the `https://172.20.10.x:8443` one.
-The live camera must not be held by Station (see [configs/hardware.md](configs/hardware.md)).
+With `CAMERA_SOURCE=station` the agent reads the robot cameras from Station. A local webcam
+(`--claude-camera webcam --claude-camera-index N`) must not be held by Station (see [configs/hardware.md](configs/hardware.md)).
 Each Claude run is traced in `logs/claude/<time>/`. The trace has the camera frames, VLA requests with the grasp
 point, Claude's reasoning and the cost.
 
@@ -158,7 +158,7 @@ Ctrl+C on teleop releases follower torque, so hold the arm first. Datasets and c
 The tested way to run a learned policy on the follower is
 [`scripts/run_remote_policy.py`](scripts/run_remote_policy.py). It works for SmolVLA and for Diffusion Policy (DP).
 It talks to Station over TCP, so the model can run on a separate GPU machine. It can also run on the laptop next to
-Station; [scripts/README.md](scripts/README.md) has those steps, in Chinese.
+Station; [scripts/README.md](scripts/README.md) has those steps.
 
 **Data.** Our teleop demonstrations are on the Hugging Face Hub:
 - [`FN8211/Hackthon-OOD`](https://huggingface.co/datasets/FN8211/Hackthon-OOD): LeRobot v2.1, 69 episodes.
@@ -169,8 +169,8 @@ Station; [scripts/README.md](scripts/README.md) has those steps, in Chinese.
 More details are in [smolvla/](smolvla/README.md).
 
 **Train.** [training/](training/) is a standalone package with two trainers:
-- `scripts/train.py` fine-tunes SmolVLA from `lerobot/smolvla_base`.
-- `scripts/train_dp.py` trains DP from scratch.
+- [`scripts/train.py`](training/scripts/train.py) fine-tunes SmolVLA from `lerobot/smolvla_base`.
+- [`scripts/train_dp.py`](training/scripts/train_dp.py) trains DP from scratch.
 
 Both read a LeRobot v2.1 dataset, and the settings are in [training/train.yaml](training/train.yaml). See
 [training/README.md](training/README.md).

@@ -3,6 +3,8 @@
 - SimRobot:     acts on world.World (no hardware).
 - StationRobot: real ElRobot follower through NormaCore Station, using src/tactile.py
                 (recorded joint poses + gripper "touch" from servo current/position).
+                tactile.py is not in this repository, so this backend doesn't run here; the
+                demo moves the arm through the Claude planner and voice-agent's VLA_POLICY.
 
 Every skill returns a dict {"ok": bool, ...}. The agent never talks to motors directly.
 """

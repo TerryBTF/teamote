@@ -30,7 +30,3 @@ uv run --no-project --with playwright python video/render.py 9 10   # re-render 
 
 - Subtitles, cut points, speeds and crops are in `SEGMENTS` in [video/render.py](../video/render.py)
 - The title / chapter / next / end cards are in [video/cards.html](../video/cards.html) (same fonts and colours as the poster)
-
-## Still open
-- Background music: add it in Kdenlive or CapCut under `teamote_demo.mp4` (keep the case 1 voice audible), or drop an audio file in and mix it in ffmpeg
-- Shots we don't have: someone ordering from across the room, and the open palm ✋ actually stopping the arm mid-motion

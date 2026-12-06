@@ -3,8 +3,8 @@
 Use it to tell leader (5-7.4 V rail) from follower (12 V rail) and to sanity-check wiring.
 Run with the teleop example's env (has the generated protobufs):
 
-    cd ~/norma-core/software/station/examples/st3215-remote-teleop-py
-    uv run python ~/Documents/embodied-north-star-hackathon/scripts/probe_buses.py [--server localhost]
+    # from the repository root
+    uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py python scripts/probe_buses.py [--server localhost]
 """
 
 import argparse

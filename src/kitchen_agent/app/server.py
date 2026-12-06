@@ -3,7 +3,6 @@
   uv run --extra voice --extra claude python -m kitchen_agent.app   # Claude Code agent (default), http://localhost:8000
   uv run python -m kitchen_agent.app --planner rule         # sim kitchen + rule planner (no keys, no login)
   uv run python -m kitchen_agent.app --planner gemini       # Gemini agent
-  uv run python -m kitchen_agent.app --robot station --camera /dev/video4 --planner gemini
   uv run python -m kitchen_agent.app --https --host 0.0.0.0 # open from a 2nd laptop: https://<this-ip>:8000
 
 A second laptop needs HTTPS (or localhost via an SSH tunnel), because browsers only give
