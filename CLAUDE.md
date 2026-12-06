@@ -16,7 +16,7 @@ through a camera, confirms the plan with the user, and drives an **ElRobot** arm
 | `src/teleop/` | Leader → follower teleop that maps joints by raw encoder angle |
 | `scripts/` | Station control (`station.sh`), episode recording / replay, bus probe, teleop diagnostics, servo offset restore |
 | `configs/` | `hardware.md` (ports, bus serials, cameras), `station.yaml`, camera udev rule, offsets |
-| `smolvla/` | SmolVLA fine-tuning notebook and policy config |
+| `smolvla/` | SmolVLA fine-tuned on our dataset (checkpoints on the HF Hub). Runs on the arm via `scripts/replay_episode.py --policy`, but the demo uses `ReplayVLAPolicy`. |
 | `video/`, `docs/08-demo-video.md` | Demo video renderer (Playwright + ffmpeg) |
 | `poster/` | Poster |
 

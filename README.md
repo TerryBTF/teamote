@@ -6,14 +6,19 @@ You show a hand gesture (or speak) to an iPhone. TeaMote asks which tea and how 
 agent** ([voice-agent](voice-agent/), Claude Agent SDK) takes over:
 1. It looks at the table through the camera.
 2. It confirms the plan with you on the phone.
-3. It runs a trained **VLA policy** (SmolVLA) on the ElRobot arm to put the tea into the mug.
+3. It calls `vla_execute`, which moves the ElRobot arm through a pluggable policy, to put the tea into the mug.
 
 It reports back by voice and adapts when the table isn't as expected.
 
+**What moves the arm in the demo:** `ReplayVLAPolicy`. Claude looks at the table and picks the box slot that holds the
+requested tea. The policy then replays a teleop demonstration recorded for that slot, on the real arm through Station.
+We also fine-tuned **SmolVLA** on those demonstrations and ran the checkpoints on the arm, but they are not used in the
+demo. See [smolvla/](smolvla/) for the data, the checkpoints and how to run them.
+
 ```
-iPhone (Safari web app) ──USB──► laptop: TeaMote app ──► Claude Code agent (voice-agent) ──► VLA policy ──► ElRobot arm
+iPhone (Safari web app) ──USB──► laptop: TeaMote app ──► Claude Code agent (voice-agent) ──► policy ──────► ElRobot arm
   gestures · voice                order dialog · STOP     camera_capture · ask_confirm ·        (Station)
-                                  confirm gate             vla_execute(x, y) · say
+                                  confirm gate             vla_execute(x, y) · say      (replay / SmolVLA)
 ```
 
 ## 1. Setup (once, on the laptop: Ubuntu or macOS)
@@ -27,7 +32,8 @@ uv run pytest -q                                       # all tests should pass
 ```
 
 Never commit `.env` files.
-- `VLA_POLICY=module:Class` picks the policy that moves the arm. If it's empty, `DummyVLAPolicy` is used and the arm doesn't move.
+- `VLA_POLICY=module:Class` picks the policy that moves the arm. The demo uses `voice_agent.replay_policy:ReplayVLAPolicy`.
+  If it's empty, `DummyVLAPolicy` is used and the arm doesn't move.
 - `CAMERA_SOURCE=dataset` uses frames from the team's HF dataset instead of a live camera, which is good for testing.
 
 See [voice-agent/README.md](voice-agent/README.md).
@@ -124,7 +130,7 @@ Other controls:
 | [src/kitchen_agent/](src/kitchen_agent/) | **TeaMote** app: order dialog, web page, server, and [claude_backend.py](src/kitchen_agent/app/claude_backend.py) (connects voice-agent's Claude to the app: gesture/voice mode, ask_confirm, MCP calls shown in the conversation). The built-in sim kitchen and rule/Gemini planners are kept for offline rehearsal ([docs/07](docs/07-kitchen-agent.md)). |
 | [tests/](tests/) | Offline tests: guardrails, every sim scenario, order dialog, Gemini plumbing |
 | [voice-agent/](voice-agent/) | **The agent**: Claude Agent SDK session, `camera_capture` / `vla_execute` tools, camera sources, VLA policy interface. It also runs on its own as a terminal voice agent. |
-| [smolvla/](smolvla/) | SmolVLA fine-tuning notebook and policy config |
+| [smolvla/](smolvla/) | SmolVLA fine-tuned on our dataset: data, checkpoints on the HF Hub, how to run them on the arm |
 | [configs/](configs/) | Hardware notes ([start here](configs/hardware.md)), Station config, camera udev rule, teleop offsets |
 | [src/teleop/](src/teleop/) | Leader → follower teleop ([changes](src/teleop/CHANGES.md)) |
 | [scripts/](scripts/) | Recording (`record_episodes.py`), replay, teleop diagnostics, bus probe, setup check |

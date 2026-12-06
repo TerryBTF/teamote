@@ -1,148 +1,75 @@
----
-language:
-- en
-library_name: lerobot
-license: apache-2.0
-pipeline_tag: robotics
-tags:
-- vision-language-action
-- imitation-learning
-- lerobot
-inference: false
-base_model: HuggingFaceTB/SmolVLM2-500M-Video-Instruct
----
+# SmolVLA on ElRobot
 
-# SmolVLA (LeRobot)
+We fine-tuned [SmolVLA](https://huggingface.co/lerobot/smolvla_base) on our own teleop demonstrations of the
+tea-bag pick-and-place. Both checkpoints have run on the real arm. **The recorded demo does not use them**:
+in the demo, `vla_execute` replays recorded demonstrations instead
+([`ReplayVLAPolicy`](../voice-agent/voice_agent/replay_policy.py)).
 
-SmolVLA is a compact, efficient Vision-Language-Action (VLA) model designed for affordable robotics, trainable on a single GPU and deployable on consumer hardware, while matching the performance of much larger VLAs through community-driven data.
+## Data
 
-**Original paper:** (SmolVLA: A Vision-Language-Action Model for Affordable and Efficient Robotics)[https://arxiv.org/abs/2506.01844]
-**Reference implementation:** https://github.com/huggingface/lerobot
+[`FN8211/Hackthon-OOD`](https://huggingface.co/datasets/FN8211/Hackthon-OOD) is a LeRobot v2.1 dataset with
+`robot_type: elrobot`, 69 episodes and 13,053 frames at 10 fps. It was recorded with the leader arm through
+NormaCore Station (see [scripts/record_episodes.py](../scripts/record_episodes.py)).
 
+| Key | Shape |
+|---|---|
+| `observation.state` / `action` | 8: joints M1–M7 + gripper M8 |
+| `observation.images.third_person` | 3 × 224 × 224 (table camera) |
+| `observation.images.wrist` | 3 × 224 × 224 (wrist camera) |
 
-## Model description
+There are two tasks, and the task label names the box slot, not the tea:
+- task `"1"` (episodes 1–28 and 58–69) picks from the **right** slot
+- task `"2"` (episodes 29–57) picks from the **left** slot
 
-- **Inputs:** images (multi-view), proprio/state, optional language instruction
-- **Outputs:** continuous actions
-- **Training objective:** flow matching
-- **Action representation:** continuous
-- **Intended use:** Base model to fine tune on your specific use case
+## Checkpoints
 
+| Model | `chunk_size` / `n_action_steps` |
+|---|---|
+| [`FN8211/smolvla-best-5000`](https://huggingface.co/FN8211/smolvla-best-5000) | 10 / 10 |
+| [`FN8211/smolvla-elrobot-30hz-step6000`](https://huggingface.co/FN8211/smolvla-elrobot-30hz-step6000) | 30 / 30 |
 
-## Quick start (inference on a real batch)
+Shared settings, read from the checkpoints' `config.json`:
+- base model `lerobot/smolvla_base` (VLM `SmolVLM2-500M-Video-Instruct`)
+- frozen vision encoder, action expert trained only (`train_expert_only`)
+- learning rate 1e-4, 1,000 warmup steps, cosine decay over 30,000 steps
+- images padded to 256 × 256
 
-### Installation
+The Hub checkpoints are in the older LeRobot format. To run them with LeRobot ≥ 0.7, convert them to the
+processor format first (`policy_preprocessor.json` / `policy_postprocessor.json`). LeRobot ships a migration
+script for this.
 
-```bash
-pip install "lerobot[smolvla]"
-```
-For full installation details (including optional video dependencies such as ffmpeg for torchcodec), see the official documentation: https://huggingface.co/docs/lerobot/installation
+## Train
 
-### Load model + dataset, run `select_action`
-
-```python
-import torch
-from lerobot.datasets.lerobot_dataset import LeRobotDataset
-from lerobot.policies.factory import make_pre_post_processors
-
-# Swap this import per-policy
-from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
-
-# load a policy
-model_id = "lerobot/smolvla_base"  # <- swap checkpoint
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-policy = SmolVLAPolicy.from_pretrained(model_id).to(device).eval()
-
-preprocess, postprocess = make_pre_post_processors(
-    policy.config,
-    model_id,
-    preprocessor_overrides={"device_processor": {"device": str(device)}},
-)
-# load a lerobotdataset
-dataset = LeRobotDataset("lerobot/libero")
-
-# pick an episode
-episode_index = 0
-
-# each episode corresponds to a contiguous range of frame indices
-from_idx = dataset.meta.episodes["dataset_from_index"][episode_index]
-to_idx   = dataset.meta.episodes["dataset_to_index"][episode_index]
-
-# get a single frame from that episode (e.g. the first frame)
-frame_index = from_idx
-frame = dict(dataset[frame_index])
-
-batch = preprocess(frame)
-with torch.inference_mode():
-    pred_action = policy.select_action(frame)
-    # use your policy postprocess, this post process the action
-    # for instance unnormalize the actions, detokenize it etc..
-    pred_action = postprocess(pred_action)
-```
-
-
-## Training step (loss + backward)
-
-If you’re training / fine-tuning, you typically call `forward(...)` to get a loss and then:
-
-```python
-policy.train()
-batch = dict(dataset[0])
-batch = preprocess(batch)
-
-loss, outputs = policy.forward(batch)
-loss.backward()
-
-```
-
-> Notes:
-> 
-> - Some policies expose `policy(**batch)` or return a dict; keep this snippet aligned with the policy API.
-> - Use your trainer script (`lerobot-train`) for full training loops.
-
-
-## How to train / fine-tune
+The checkpoints come from a standard `lerobot-train` run on a Hugging Face GPU. A comparable run:
 
 ```bash
 lerobot-train \
-  --dataset.repo_id=${HF_USER}/<dataset> \
-  --output_dir=./outputs/[RUN_NAME] \
-  --job_name=[RUN_NAME] \
-  --policy.repo_id=${HF_USER}/<desired_policy_repo_id> \
-  --policy.path=lerobot/[BASE_CHECKPOINT] \
-  --policy.dtype=bfloat16 \
-  --policy.device=cuda \
-  --steps=100000 \
-  --batch_size=4
+  --policy.path=lerobot/smolvla_base \
+  --dataset.repo_id=FN8211/Hackthon-OOD \
+  --policy.chunk_size=10 --policy.n_action_steps=10 \
+  --batch_size=64 --steps=5000 \
+  --output_dir=outputs/train/smolvla_elrobot --policy.device=cuda
 ```
 
-Add policy-specific flags below:
+## Run on the arm
 
-- `-policy.chunk_size=...`
-- `-policy.n_action_steps=...`
-- `-policy.max_action_tokens=...`
-- `-policy.gradient_checkpointing=true`
+[`scripts/replay_episode.py`](../scripts/replay_episode.py) runs a checkpoint on the follower through Station.
+It uses the same alignment and safety path as a recorded-episode replay:
+1. It moves slowly to the first pose of `--episode`.
+2. Every `n_action_steps` it reads the live joints and both camera images, which are the training inputs.
+3. It infers an action chunk and executes it at the dataset rate.
 
-
-## Real-World Inference & Evaluation
-
-You can use the `record` script from [**`lerobot-record`**](https://github.com/huggingface/lerobot/blob/main/src/lerobot/scripts/lerobot_record.py) with a policy checkpoint as input, to run inference and evaluate your policy. 
-
-For instance, run this command or API example to run inference and record 10 evaluation episodes:
-
+```bash
+# Station running, teleop stopped, hold the arm
+python scripts/replay_episode.py --hardware --server localhost --follower-bus <follower-serial> \
+  --episode 1 --policy ~/models/smolvla-best-5000-migrated --task 1 --max-steps 300
 ```
-lerobot-record  \
-  --robot.type=so100_follower \
-  --robot.port=/dev/ttyACM1 \
-  --robot.cameras="{ up: {type: opencv, index_or_path: /dev/video10, width: 640, height: 480, fps: 30}, side: {type: intelrealsense, serial_number_or_name: 233522074606, width: 640, height: 480, fps: 30}}" \
-  --robot.id=my_awesome_follower_arm \
-  --display_data=false \
-  --dataset.repo_id=${HF_USER}/eval_so100 \
-  --dataset.single_task="Put lego brick into the transparent box" \
-  # <- Teleop optional if you want to teleoperate in between episodes \
-  # --teleop.type=so100_leader \
-  # --teleop.port=/dev/ttyACM0 \
-  # --teleop.id=my_awesome_leader_arm \
-  --policy.path=${HF_USER}/my_policy
-```
+
+Safety options:
+- `--max-jump` aborts the run when a predicted joint goal is too far from the current position.
+- `--binary-gripper` turns the gripper output into a plain open/close.
+- Ctrl+C stops the run, and the arm holds its current pose.
+
+Run the script in a Python environment that has two things:
+- the Station Python client, the same one [`src/teleop`](../src/teleop/) uses from norma-core
+- `lerobot[smolvla]`, which isn't in this project's dependencies
