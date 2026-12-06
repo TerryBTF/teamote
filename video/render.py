@@ -1,12 +1,19 @@
-"""Render the TeaMote demo video pieces that need no new footage, plus a timed rough cut.
+"""Render the TeaMote demo video (v2: two real cases, voice then gesture).
 
-    uv run --no-project --with playwright python video/render.py          # everything
-    uv run --no-project --with playwright python video/render.py 1 12 13  # only some shots
+    uv run --no-project --with playwright python video/render.py          # everything (~2 min)
+    uv run --no-project --with playwright python video/render.py 6 11    # only some segments
 
-Output (git-ignored): data/video/build/shotNN.mp4 and data/video/build/rough_cut.mp4.
-Shots marked "todo" become placeholder cards (what to shoot + the planned subtitle), so the rough cut
-already has the final timing; swap them for real footage in the editor (or drop the file into SHOTS).
-Edit text in video/cards.html (title / next / end cards) or in SHOTS below (subtitles, durations).
+Sources (git-ignored, in data/video/):
+  raw/IMG_7042.MOV       phone filming the app, voice order (case 1)      starts 12:29:14
+  screencast_1229.webm   app agent-loop column, same run as case 1         starts 12:29:13
+  raw/IMG_9310.MOV       arm, case 1 (black tea)                           starts 12:29:20
+  screencast_1231.webm   app, gesture order, black tea out -> green (case 2) starts 12:31:43
+  raw/IMG_9311.MOV       arm, case 2 (green tea)                           starts 12:32:12
+  teleop_teabag.mp4 / station_ui.mp4   training footage
+Get them with: git show origin/terry/vla-replay:demo_videos/... (the .MOV files are in Git LFS).
+
+Output: data/video/build/segNN.mp4 and data/video/build/teamote_demo.mp4.
+Text: title/chapter/next/end cards in video/cards.html; subtitles, timings and crops in SEGMENTS below.
 """
 import glob, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -16,35 +23,83 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 CARDS = (ROOT / "video/cards.html").as_uri()
-SRC = ROOT / "data/video"
-OUT = ROOT / "data/video/build"
+V = ROOT / "data/video"
+OUT = V / "build"
 FPS, W, H = 30, 1920, 1080
+BG = "0x111111"
 
-# (shot, kind, duration_s, options) — mirrors docs/08-demo-video.md
-SHOTS = [
-    (1, "card", 6, {"card": "title"}),
-    (2, "todo", 8, {"what": "Someone away from the table raises two fingers at the laptop",
-                    "src": "Phone", "text": "For anyone who can’t easily get up."}),
-    (3, "todo", 16, {"what": "App: ☝️ start order → ✌️ green tea → ✊ no sugar; the robot speaks each question",
-                     "src": "OBS — app full screen", "text": "Order with a gesture…"}),
-    (4, "todo", 6, {"what": "Same order by voice: “black tea, one sugar”",
-                    "src": "OBS — app full screen", "text": "…or just say it."}),
-    (5, "todo", 8, {"what": "The agent runs look(), shows the table photo, asks to confirm; user shows 👍",
-                    "src": "OBS — app full screen", "text": "It looks first, and nothing moves until you confirm."}),
-    (6, "todo", 26, {"what": "MAIN SHOT — the arm takes a tea bag out of the box and drops it in the cup; app timeline as inset",
-                     "src": "Phone (arm) + OBS (app)", "text": "A VLA policy we trained turns camera frames into actions."}),
-    (7, "todo", 8, {"what": "look() verifies the result, the mug fills, receipt card",
-                    "src": "OBS — app full screen", "text": "Then it checks its own work and reports back."}),
-    (8, "todo", 8, {"what": "Cup removed or tipped → ⚡ change detected → the agent asks a human",
-                    "src": "Phone + OBS (or sim: press D → no_cup / cup_tipped)", "text": "When the world changes, it notices."}),
-    (9, "todo", 6, {"what": "Open palm ✋ while the arm is moving → it stops",
-                    "src": "Phone", "text": "An open palm stops it."}),
-    (10, "clip", 12, {"file": "teleop_teabag.mp4", "crop_y": 300, "tag": "02  Training",
-                      "text": "We taught it by demonstration, move for move."}),
-    (11, "clip", 6, {"file": "station_ui.mp4", "crop_y": 260, "tag": "02  Training",
-                     "text": "Joints and two cameras recorded → dataset → VLA."}),
-    (12, "card", 6, {"card": "next"}),
-    (13, "card", 6, {"card": "end"}),
+S7042, S1229, S9310 = "raw/IMG_7042.MOV", "screencast_1229.webm", "raw/IMG_9310.MOV"
+S1231, S9311 = "screencast_1231.webm", "raw/IMG_9311.MOV"
+APP_1231 = (390, 60, 1670, 1200)       # app area of the wide gesture screencast (x, y, w, h)
+ZOOM_1231 = (400, 60, 1660, 830)       # robot's line + kitchen camera, for the "black tea is gone" moment
+DIALOG_1231 = (400, 80, 1010, 1300)    # just the "you" column: robot line, webcam, order card
+RECEIPT_1231 = (577, 350, 1300, 731)   # "Your tea is ready" card
+HEADER = 120                           # header bar height; footage goes in the 1920x960 area below it
+CH = H - HEADER
+
+STEPS = "Order|Check table|Ask you|Pick & place|Done"
+C1 = {"case": "Case 1 · Voice", "scen": "Black tea? It’s in the box.", "steps": STEPS}
+C2 = {"case": "Case 2 · Gesture", "scen": "Black tea? Only green left.", "steps": STEPS}
+TRAIN = {"case": "How we built it", "scen": "Teach by demonstration, then train a VLA policy.", "steps": ""}
+
+# Segments. Footage duration = (b - a) / speed.
+#   card:  {"card": name, "dur": s, ...card params}
+#   full:  {"src", "a", "b", "speed", "crop": (x,y,w,h) or None, "fit": "cover"|"contain", "audio": bool}
+#   split: {"left": {...}, "right": {...}, "speed", "lw": left width}  (left contain, right cover)
+#   hdr:   header bar (case, scenario, steps); "cur": current step (1-based)
+#   subs:  [(t0, t1, text[, step])] in output seconds; a sub's step overrides "cur" while it shows
+#   boxes: [(t0, x, y, w, h, colour)] outlines drawn on the footage (coords inside the 1920x960 area)
+SEGMENTS = [
+    {"kind": "card", "card": "title", "dur": 5},
+
+    # ---------- Case 1: voice, black tea is there ----------
+    {"kind": "card", "card": "chapter", "dur": 4, "num": "Case 1 · Voice", "title": "Say it.",
+     "line": "The easy case: what you ask for is there.",
+     "facts": "You ask for=Black tea|Black tea in the box?=Yes|You order by=Voice"},
+    {"kind": "full", "src": S7042, "a": 0.5, "b": 8.0, "speed": 1, "audio": True, "hdr": C1, "cur": 1,
+     "subs": [(0.3, 7.5, "You say: “Hi, I want to order a black tea.”")]},
+    {"kind": "full", "src": S7042, "a": 18.0, "b": 26.0, "speed": 2, "hdr": C1, "cur": 2,
+     "subs": [(0.2, 2.0, "It looks at the table: black tea is there.", 2),
+              (2.0, 4.0, "It asks: “I’ll pick the black tea… go ahead?”", 3)]},
+    {"kind": "full", "src": S7042, "a": 26.5, "b": 30.5, "speed": 1, "audio": True, "hdr": C1, "cur": 3,
+     "subs": [(0.2, 4.0, "You say: “Yeah, go ahead.”")]},
+    {"kind": "split", "speed": 1.5, "lw": 700, "hdr": C1, "cur": 4,
+     "left": {"src": S1229, "a": 33.5, "crop": None},
+     "right": {"src": S9310, "a": 26.5, "b": 48.2, "crop": (300, 0, 1160, 1080)},
+     "subs": [(0.3, 10.0, "Our trained VLA policy takes the black tea from the box…"),
+              (10.0, 14.4, "…and drops it in the mug.", 5)]},
+
+    # ---------- Case 2: gesture, black tea is gone ----------
+    {"kind": "card", "card": "chapter", "dur": 4, "num": "Case 2 · Gesture", "title": "Or wave.",
+     "line": "The hard case: what you ask for is gone.",
+     "facts": "You ask for=Black tea|Black tea in the box?=No, only green*|You order by=Hand signs"},
+    {"kind": "full", "src": S1231, "a": 0.0, "b": 11.5, "speed": 1.5, "crop": APP_1231, "fit": "contain",
+     "hdr": C2, "cur": 1,
+     "subs": [(0.2, 2.0, "☝️  One finger: “I’d like a drink.”"),
+              (2.0, 5.5, "☝️  One finger again: black tea."),
+              (5.5, 7.6, "Then sugar, also by hand sign.")]},
+    {"kind": "full", "src": S1231, "a": 15.0, "b": 20.0, "speed": 1, "crop": ZOOM_1231, "fit": "contain",
+     "hdr": C2, "cur": 2,
+     "boxes": [(0.3, 1206, 92, 682, 512, "0xF1EFEA"), (1.6, 8, 28, 1160, 128, "0xD9531E")],
+     "subs": [(0.2, 1.6, "It looks at the table: no black tea left.", 2),
+              (1.6, 5.0, "So instead of guessing, it asks you.", 3)]},
+    {"kind": "full", "src": S1231, "a": 20.0, "b": 24.0, "speed": 1.5, "crop": APP_1231, "fit": "contain",
+     "hdr": C2, "cur": 3, "subs": [(0.2, 2.67, "👍  You agree: green tea it is.")]},
+    {"kind": "split", "speed": 1.25, "lw": 780, "hdr": C2, "cur": 4,
+     "left": {"src": S1231, "a": 29.0, "crop": DIALOG_1231},
+     "right": {"src": S9311, "a": 0.0, "b": 16.79, "crop": (380, 0, 1080, 1080)},
+     "subs": [(0.3, 13.3, "Same policy, other slot: it picks the green tea.")]},
+    {"kind": "full", "src": S1231, "a": 50.0, "b": 55.5, "speed": 1, "crop": RECEIPT_1231, "fit": "contain",
+     "hdr": C2, "cur": 5},
+
+    # ---------- how we built it ----------
+    {"kind": "full", "src": "teleop_teabag.mp4", "a": 0.0, "b": 10.8, "speed": 1, "crop": (0, 240, 1920, 1200),
+     "hdr": TRAIN, "subs": [(0.4, 10.4, "We moved the leader arm by hand; the robot copied it.")]},
+    {"kind": "full", "src": "station_ui.mp4", "a": 0.0, "b": 4.16, "speed": 0.8, "crop": (0, 200, 1920, 1200),
+     "hdr": TRAIN, "subs": [(0.3, 5.0, "Joints + two cameras recorded → dataset → VLA policy.")]},
+
+    {"kind": "card", "card": "next", "dur": 6},
+    {"kind": "card", "card": "end", "dur": 6},
 ]
 
 
@@ -62,24 +117,30 @@ def open_card(page, **params):
     page.evaluate("document.fonts.ready")
 
 
-def ffmpeg(*args):
+def run(args):
     subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
 
 
 ENC = ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", str(FPS),
-       "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart"]
-SILENCE = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+       "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart"]
 
 
-def render_card(page, out, dur, card):
-    """Animated card: seek the CSS animations frame by frame and pipe screenshots to ffmpeg."""
-    open_card(page, card=card)
-    n = int(dur * FPS)
-    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", str(FPS),
-                             "-i", "-", *SILENCE, "-t", str(dur),
+def seg_dur(s):
+    if s["kind"] == "card":
+        return s["dur"]
+    src = s if s["kind"] == "full" else s["right"]
+    return (src["b"] - src["a"]) / s["speed"]
+
+
+def render_card(page, out, s):
+    params = {k: v for k, v in s.items() if k not in ("kind", "dur")}
+    open_card(page, **params)
+    dur = s["dur"]
+    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", str(FPS), "-i", "-",
+                             "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", str(dur),
                              "-vf", f"fade=in:st=0:d=0.4,fade=out:st={dur - 0.5}:d=0.5", *ENC, str(out)],
                             stdin=subprocess.PIPE)
-    for i in range(n):
+    for i in range(int(dur * FPS)):
         page.evaluate(f"window.seek({i / FPS})")
         proc.stdin.write(page.screenshot(type="png"))
     proc.stdin.close()
@@ -87,33 +148,95 @@ def render_card(page, out, dur, card):
         raise RuntimeError(f"ffmpeg failed for {out}")
 
 
-def render_todo(page, out, dur, shot, o, tmp):
-    png = Path(tmp) / f"todo{shot}.png"
-    open_card(page, card="placeholder", shot=f"SHOT {shot:02d} · TO SHOOT · {dur}s",
-              what=o["what"], src=f"Footage: {o['src']}", text=o.get("text", ""))
-    page.screenshot(path=str(png))
-    ffmpeg("-loop", "1", "-framerate", str(FPS), "-i", str(png), *SILENCE, "-t", str(dur),
-           "-vf", "format=yuv420p", *ENC, str(out))
+def overlay_pngs(page, s, tmp, n):
+    """Transparent PNGs: the header alone (base), and header + subtitle for each sub."""
+    hdr = dict(s.get("hdr", {}))
+    if s.get("speed", 1) != 1:
+        hdr["speed"] = f"{s['speed']:g}"
+
+    def shot(path, text, cur):
+        open_card(page, card="sub", bg="transparent", text=text, cur=cur, **hdr)
+        page.screenshot(path=str(path), omit_background=True)
+
+    base = Path(tmp) / f"o{n}_base.png"
+    shot(base, "", s.get("cur", 0))
+    pngs = []
+    for k, sub in enumerate(s.get("subs", [])):
+        t0, t1, text = sub[:3]
+        p = Path(tmp) / f"o{n}_{k}.png"
+        shot(p, text, sub[3] if len(sub) > 3 else s.get("cur", 0))
+        pngs.append((t0, t1, p))
+    return pngs, base
 
 
-def render_clip(page, out, dur, o, tmp):
-    """Real footage: crop to 16:9, stretch to the planned duration, burn in subtitle + corner tag."""
-    src = SRC / o["file"]
-    if not src.exists():
-        raise FileNotFoundError(f"{src} missing — put the converted clip in data/video/")
-    png = Path(tmp) / f"sub_{o['file']}.png"
-    page.set_viewport_size({"width": W, "height": H})
-    open_card(page, card="sub", bg="transparent", text=o.get("text", ""), tag=o.get("tag", ""))
-    page.screenshot(path=str(png), omit_background=True)
-    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                            str(src)], capture_output=True, text=True, check=True)
-    speed = dur / float(probe.stdout.strip())
-    vf = (f"[0:v]scale={W}:-2,crop={W}:{H}:0:{o.get('crop_y', 0)},setpts={speed:.4f}*PTS,fps={FPS},"
-          f"fade=in:st=0:d=0.3,fade=out:st={dur - 0.4}:d=0.4[v];"
-          f"[1:v]format=rgba,fade=in:st=0.4:d=0.4:alpha=1,fade=out:st={dur - 0.8}:d=0.4:alpha=1[s];"
-          f"[v][s]overlay=0:0:shortest=1,format=yuv420p[out]")
-    ffmpeg("-i", str(src), "-loop", "1", "-framerate", str(FPS), "-i", str(png), *SILENCE,
-           "-filter_complex", vf, "-map", "[out]", "-map", "2:a", "-t", str(dur), *ENC, str(out))
+def place(label_in, label_out, crop, fit, bw, bh):
+    """Crop a source, then fit it into a bw×bh box: cover (fill + center crop) or contain (pad on dark bg)."""
+    c = f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}," if crop else ""
+    if fit == "cover":
+        f = f"scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}"
+    else:
+        f = f"scale={bw}:{bh}:force_original_aspect_ratio=decrease,pad={bw}:{bh}:(ow-iw)/2:(oh-ih)/2:color={BG}"
+    return f"[{label_in}]{c}{f},setsar=1[{label_out}]"
+
+
+def boxes(lin, lout, s):
+    """Outline boxes that appear at given times, to point at the important part of the screen."""
+    f = [f"drawbox=x={x}:y={y}:w={w}:h={h}:color={c}:t=6:enable='gte(t,{t0})'"
+         for t0, x, y, w, h, c in s.get("boxes", [])]
+    return f"[{lin}]{','.join(f) or 'null'}[{lout}]"
+
+
+def render_footage(page, out, s, tmp, n):
+    dur = seg_dur(s)
+    sp = s["speed"]
+    inputs, chains = [], []
+    if s["kind"] == "full":
+        inputs += ["-ss", str(s["a"]), "-t", str(s["b"] - s["a"]), "-i", str(V / s["src"])]
+        chains.append(f"[0:v]setpts=(PTS-STARTPTS)/{sp},fps={FPS}[v0]")
+        chains.append(place("v0", "v1", s.get("crop"), s.get("fit", "cover"), W, CH))
+        chains.append(boxes("v1", "v2", s))
+        chains.append(f"[v2]pad={W}:{H}:0:{HEADER}:color={BG}[base]")
+        nin = 1
+    else:
+        L, R, lw = s["left"], s["right"], s["lw"]
+        span = R["b"] - R["a"]
+        inputs += ["-ss", str(L["a"]), "-t", str(span), "-i", str(V / L["src"]),
+                   "-ss", str(R["a"]), "-t", str(span), "-i", str(V / R["src"])]
+        chains.append(f"[0:v]setpts=(PTS-STARTPTS)/{sp},fps={FPS},tpad=stop_mode=clone:stop_duration=30[l0]")
+        chains.append(f"[1:v]setpts=(PTS-STARTPTS)/{sp},fps={FPS}[r0]")
+        chains.append(place("l0", "l1", L.get("crop"), "contain", lw, CH))
+        chains.append(place("r0", "r1", R.get("crop"), "cover", W - lw - 8, CH))
+        chains.append(f"color=c={BG}:s={W}x{H}:r={FPS}:d={dur}[bg]")
+        chains.append(f"[bg][l1]overlay=0:{HEADER}:shortest=1[b1]")
+        chains.append(f"[b1][r1]overlay={lw + 8}:{HEADER}[base]")
+        nin = 2
+
+    pngs, tag = overlay_pngs(page, s, tmp, n)
+    # header for the whole segment, then each subtitle (header + text) faded in/out at its time
+    inputs += ["-loop", "1", "-framerate", str(FPS), "-t", str(dur), "-i", str(tag)]
+    chains.append(f"[{nin}:v]format=rgba[tg]")
+    chains.append("[base][tg]overlay=0:0:shortest=1[c0]")
+    cur = "c0"
+    for k, (t0, t1, p) in enumerate(pngs):
+        idx = nin + 1 + k
+        t1 = min(t1, dur - 0.1)
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", str(dur), "-i", str(p)]
+        fin = f"fade=in:st={t0}:d=0.25:alpha=1," if t0 > 0.05 else ""
+        fout = f",fade=out:st={max(t0 + 0.25, t1 - 0.25)}:d=0.25:alpha=1" if t1 < dur - 0.15 else ""
+        chains.append(f"[{idx}:v]format=rgba,{fin}null{fout}[s{k}]")
+        chains.append(f"[{cur}][s{k}]overlay=0:0:shortest=1[c{k + 1}]")
+        cur = f"c{k + 1}"
+    chains.append(f"[{cur}]format=yuv420p[vout]")
+
+    if s.get("audio") and sp == 1:
+        chains.append(f"[0:a]asetpts=PTS-STARTPTS,afade=in:d=0.2,afade=out:st={dur - 0.3}:d=0.3,"
+                      f"aresample=48000,apad[aout]")
+        amap = "[aout]"
+    else:
+        inputs += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+        amap = f"{nin + 1 + len(pngs)}:a"
+    run([*inputs, "-filter_complex", ";".join(chains), "-map", "[vout]", "-map", amap,
+         "-t", f"{dur:.3f}", *ENC, str(out)])
 
 
 def main():
@@ -122,27 +245,25 @@ def main():
     with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         browser = p.chromium.launch(executable_path=chrome_path())
         page = browser.new_page(viewport={"width": W, "height": H})
-        for shot, kind, dur, o in SHOTS:
-            if only and shot not in only:
+        for n, s in enumerate(SEGMENTS, 1):
+            if only and n not in only:
                 continue
-            out = OUT / f"shot{shot:02d}.mp4"
-            print(f"shot {shot:2d}  {kind:4s}  {dur:2d}s  -> {out.relative_to(ROOT)}", flush=True)
-            if kind == "card":
-                render_card(page, out, dur, o["card"])
-            elif kind == "todo":
-                render_todo(page, out, dur, shot, o, tmp)
+            out = OUT / f"seg{n:02d}.mp4"
+            print(f"seg {n:2d}  {s['kind']:5s}  {seg_dur(s):5.1f}s  -> {out.relative_to(ROOT)}", flush=True)
+            if s["kind"] == "card":
+                render_card(page, out, s)
             else:
-                render_clip(page, out, dur, o, tmp)
+                render_footage(page, out, s, tmp, n)
         browser.close()
 
-    parts = [OUT / f"shot{s:02d}.mp4" for s, *_ in SHOTS]
+    parts = [OUT / f"seg{n:02d}.mp4" for n in range(1, len(SEGMENTS) + 1)]
     if all(f.exists() for f in parts):
         lst = OUT / "concat.txt"
         lst.write_text("".join(f"file '{f.name}'\n" for f in parts))
-        ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", "-movflags", "+faststart",
-               str(OUT / "rough_cut.mp4"))
-        total = sum(d for _, _, d, _ in SHOTS)
-        print(f"rough cut -> {(OUT / 'rough_cut.mp4').relative_to(ROOT)}  ({total // 60}:{total % 60:02d})")
+        final = OUT / "teamote_demo.mp4"
+        run(["-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", "-movflags", "+faststart", str(final)])
+        total = sum(seg_dur(s) for s in SEGMENTS)
+        print(f"demo -> {final.relative_to(ROOT)}  ({int(total) // 60}:{int(total) % 60:02d})")
 
 
 if __name__ == "__main__":

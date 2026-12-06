@@ -58,6 +58,14 @@
   #end .url { position:absolute; left:140px; bottom:100px; font-size:30px; color:var(--grey); letter-spacing:.02em; }
   #end .url b { color:var(--paper); font-weight:500; }
 
+
+  /* ---------- chapter card: ?card=chapter&num=Case 1&title=Say it.&line=... ---------- */
+  #chapter .num { position:absolute; left:140px; top:250px; font-size:30px; font-weight:600; letter-spacing:.24em;
+                  text-transform:uppercase; color:var(--accent); }
+  #chapter h2 { position:absolute; left:132px; top:310px; font-size:220px; line-height:1; }
+  #chapter .line { position:absolute; left:140px; top:575px; font-size:60px; font-style:italic; color:rgba(241,239,234,.8); }
+  #chapter .rule { position:absolute; left:140px; right:140px; top:215px; transform-origin:left; }
+
   /* ---------- placeholder for footage still to shoot ---------- */
   #placeholder { background:
       repeating-linear-gradient(135deg, #1b1b1b 0 28px, #171717 28px 56px); }
@@ -66,12 +74,33 @@
   #placeholder .what { margin-top:30px; font-size:76px; line-height:1.12; max-width:1500px; }
   #placeholder .src { margin-top:34px; font-size:30px; color:var(--grey); }
 
+
+  /* ---------- header bar over footage: ?card=sub&case=&scen=&steps=a|b|c&cur=2&speed=1.5 ---------- */
+  .hdr { position:absolute; left:0; right:0; top:0; height:120px; background:var(--ink);
+         border-bottom:1px solid rgba(241,239,234,.14); display:flex; align-items:center; padding:0 48px; gap:24px; }
+  .hdr .case { font-size:26px; font-weight:600; letter-spacing:.16em; text-transform:uppercase; color:var(--ink);
+               background:var(--accent); padding:12px 20px; border-radius:6px; white-space:nowrap; }
+  .hdr .scen { font-family:"Instrument Serif", Georgia, serif; font-size:40px; font-style:italic; color:var(--paper);
+               white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }
+  .hdr .steps { display:flex; gap:10px; }
+  .hdr .st { font-size:24px; font-weight:500; padding:10px 18px; border-radius:999px; white-space:nowrap;
+             border:1.5px solid rgba(241,239,234,.22); color:rgba(241,239,234,.45); }
+  .hdr .st.done { color:rgba(241,239,234,.85); border-color:rgba(241,239,234,.4); }
+  .hdr .st.cur { color:var(--ink); background:var(--paper); border-color:var(--paper); font-weight:600; }
+  .hdr .speed { font-size:22px; font-weight:600; color:var(--accent); letter-spacing:.06em; min-width:70px; text-align:right; }
+
+  /* chapter card scenario facts */
+  #chapter .facts { position:absolute; left:140px; top:780px; display:flex; gap:110px; }
+  #chapter .facts .k { font-size:22px; letter-spacing:.2em; text-transform:uppercase; color:var(--grey); font-weight:500; }
+  #chapter .facts .v { margin-top:12px; font-size:52px; font-family:"Instrument Serif", Georgia, serif; }
+  #chapter .facts .v.hot { color:var(--accent); }
+
   /* ---------- subtitle (lower third) + optional corner tag ---------- */
   .sub { position:absolute; left:0; right:0; bottom:84px; text-align:center; }
   .sub span { display:inline-block; font-size:50px; font-weight:500; line-height:1.3; color:#fff;
               padding:14px 34px; background:rgba(21,21,21,.72); border-radius:6px;
               border-left:6px solid var(--accent); }
-  .ctag { position:absolute; left:70px; top:60px; font-size:22px; font-weight:600; letter-spacing:.22em;
+  .ctag { position:absolute; right:70px; top:60px; font-size:22px; font-weight:600; letter-spacing:.22em;
           color:#fff; background:rgba(21,21,21,.72); padding:12px 20px; border-radius:4px; }
   .ctag i { font-style:normal; color:var(--accent); margin-right:14px; }
 </style>
@@ -108,7 +137,7 @@
     <div class="rule a" style="animation:wipe 1s 1.0s both cubic-bezier(.6,0,.2,1); opacity:.25"></div>
     <div class="a" style="animation:up .8s 1.4s both">
       <div class="label k">Team OOD</div>
-      <div class="v">Ruifang Zhang · Xie Yanzhen<br>Gou Guotao · Zhang Chenyu</div>
+      <div class="v">Terry Zhang · Xie Yanzhen<br>Martin Gou · Zhang Chenyu</div>
     </div>
     <div class="a" style="animation:up .8s 1.8s both">
       <div class="label k">Built with</div>
@@ -116,6 +145,14 @@
     </div>
   </div>
   <div class="url a" style="animation:fade .8s 2.4s both">Code&nbsp;&nbsp;<b>github.com/TerryBTF/embodied-north-star-hackathon</b></div>
+</section>
+
+<section class="card" id="chapter">
+  <div class="rule a" style="animation:wipe .9s 0s both cubic-bezier(.6,0,.2,1); opacity:.25"></div>
+  <div class="num a" id="c-num" style="animation:fade .6s .2s both"></div>
+  <h2 class="serif a" id="c-title" style="animation:up .9s .35s both cubic-bezier(.2,.7,.2,1)"></h2>
+  <div class="line serif a" id="c-line" style="animation:fade .8s 1.0s both"></div>
+  <div class="facts a" id="c-facts" style="animation:up .8s 1.6s both"></div>
 </section>
 
 <section class="card" id="placeholder">
@@ -127,6 +164,12 @@
 </section>
 
 <section class="card" id="sub">
+  <div class="hdr" id="hdr" style="display:none">
+    <div class="case" id="h-case"></div>
+    <div class="scen" id="h-scen"></div>
+    <div class="steps" id="h-steps"></div>
+    <div class="speed" id="h-speed"></div>
+  </div>
   <div class="ctag" id="s-tag" style="display:none"></div>
   <div class="sub"><span id="s-text"></span></div>
 </section>
@@ -139,12 +182,38 @@
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v || ""; };
   set("p-shot", q.get("shot")); set("p-what", q.get("what")); set("p-src", q.get("src"));
   set("s-text", q.get("text"));
+  set("c-num", q.get("num")); set("c-title", q.get("title")); set("c-line", q.get("line"));
   if (q.get("text") === null || q.get("text") === "") document.querySelector("#sub .sub").style.display = "none";
   if (q.get("tag")) { const t = document.getElementById("s-tag"); t.style.display = "block";
     t.innerHTML = q.get("tag").replace(/^(\d+)\s+/, "<i>$1</i>"); }
   if (card === "placeholder" && q.get("text")) {
     // placeholders also show the planned subtitle, so the rough cut reads like the final video
     const s = document.getElementById("sub"); s.style.display = "block";
+  }
+
+  if (q.get("case")) {
+    document.getElementById("hdr").style.display = "flex";
+    set("h-case", q.get("case")); set("h-scen", q.get("scen"));
+    const cur = parseInt(q.get("cur") || "0");
+    const st = document.getElementById("h-steps");
+    (q.get("steps") || "").split("|").filter(Boolean).forEach((name, i) => {
+      const el = document.createElement("div");
+      const n = i + 1;
+      el.className = "st" + (n < cur ? " done" : n === cur ? " cur" : "");
+      el.textContent = (n < cur ? "✓ " : n + "  ") + name;
+      st.appendChild(el);
+    });
+    const sp = q.get("speed");
+    set("h-speed", sp && sp !== "1" ? "▶▶ ×" + sp : "");
+  }
+  if (q.get("facts")) {   // "You want=Black tea|On the table=Green tea only*"  (* = highlight)
+    const f = document.getElementById("c-facts");
+    q.get("facts").split("|").forEach(pair => {
+      const [k, v] = pair.split("=");
+      const hot = v.endsWith("*");
+      f.insertAdjacentHTML("beforeend",
+        `<div><div class="k">${k}</div><div class="v${hot ? " hot" : ""}">${hot ? v.slice(0, -1) : v}</div></div>`);
+    });
   }
   // render.py drives time: pause every animation, then seek with window.seek(seconds)
   window.seek = (t) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; } };
