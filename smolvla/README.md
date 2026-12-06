@@ -19,6 +19,18 @@ There are two tasks, and the task label names the box slot, not the tea:
 - task `"1"` (episodes 1–28 and 58–69) picks from the **right** slot
 - task `"2"` (episodes 29–57) picks from the **left** slot
 
+[`BTF66/elrobot-teabag`](https://huggingface.co/datasets/BTF66/elrobot-teabag) is the raw NormaCore Station export,
+made with `dataset-generator` at 10 fps. It has one Parquet file per task:
+
+| File | Task | Episodes | Frames |
+|---|---|---|---|
+| `put_tea_bag_into_cup.parquet` | put the tea bag into the cup | 45 | 8,685 |
+| `take_tea_bag_out_of_box.parquet` | take a tea bag out of the box | 37 | 6,174 |
+
+Each frame has the absolute encoder ticks, goals, currents and calibrated ranges of all 8 joints, and two JPEGs (wrist
+camera, then the third-person camera). With `run_remote_policy.py --raw-ticks <file>.parquet`, the policy reads the raw
+Station motor and camera queues instead, and uses the encoder ranges from this recording.
+
 ## Checkpoints
 
 | Model | `chunk_size` / `n_action_steps` |

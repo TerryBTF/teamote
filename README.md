@@ -158,6 +158,14 @@ The tested way to run a learned policy on the follower is
 It talks to Station over TCP, so the model can run on a separate GPU machine. It can also run on the laptop next to
 Station; [scripts/README.md](scripts/README.md) has those steps, in Chinese.
 
+**Data.** Our teleop demonstrations are on the Hugging Face Hub:
+- [`FN8211/Hackthon-OOD`](https://huggingface.co/datasets/FN8211/Hackthon-OOD): LeRobot v2.1, 69 episodes.
+- [`BTF66/elrobot-teabag`](https://huggingface.co/datasets/BTF66/elrobot-teabag): the raw Station export, 82 episodes
+  over two tasks ("take a tea bag out of the box" and "put the tea bag into the cup"). It has the encoder ticks
+  and both camera JPEGs for every frame.
+
+More details are in [smolvla/](smolvla/README.md).
+
 **Train.** [training/](training/) is a standalone package with two trainers:
 - `scripts/train.py` fine-tunes SmolVLA from `lerobot/smolvla_base`.
 - `scripts/train_dp.py` trains DP from scratch.
