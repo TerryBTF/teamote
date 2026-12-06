@@ -142,6 +142,9 @@ def map_goal_position(
     usable_range = get_steps_range(follower.range_min, follower.range_max, config) - config.safety_margin * 2
     lmin, lmax = config.leader_range_override.get(motor_id, (leader.range_min, leader.range_max))
     leader_pct = normalize_position(leader.present_position, lmin, lmax, config)
+    if motor_id == 8 and config.gripper_threshold_pct is not None:
+        # Binary gripper: open/closed extremes only.
+        return config.gripper_open_goal if leader_pct > config.gripper_threshold_pct else config.gripper_closed_goal
     goal_offset = int(leader_pct / 100.0 * usable_range) + config.safety_margin
     return (follower.range_min + goal_offset) % config.max_steps
 
@@ -229,6 +232,9 @@ def compute_motor_command(
 
     # Only emit speed/accel when they would actually change.
     speed, accel = speed_and_accel_for_distance(distance, config)
+    if motor_id == 8 and config.gripper_threshold_pct is not None:
+        # Binary gripper: snap open/closed as fast as the servo allows.
+        speed, accel = config.gripper_speed, config.gripper_accel
     if speed != follower.goal_speed:
         cmd.speed = speed
     if accel != follower.goal_accel:

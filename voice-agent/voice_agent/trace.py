@@ -112,6 +112,18 @@ def _md_line(r: dict[str, Any]) -> str:
     return line
 
 
+def annotate_side(bgr: np.ndarray, side: str, label: str = "") -> np.ndarray:
+    """Copy of the frame labelled with the chosen slot ("left" = the left packet in the box)."""
+    img = bgr.copy()
+    h = img.shape[0]
+    text = f"slot: {side} packet"
+    cv2.rectangle(img, (6, h - 46), (20 + 17 * len(text), h - 8), (0, 0, 0), -1)
+    cv2.putText(img, text, (14, h - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+    if label:
+        cv2.putText(img, label[:60], (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+    return img
+
+
 def annotate_point(bgr: np.ndarray, xy: tuple[int, int], label: str = "") -> np.ndarray:
     """Copy of the frame with the grasp point drawn on it."""
     img = bgr.copy()

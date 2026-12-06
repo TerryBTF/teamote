@@ -16,7 +16,7 @@ import time
 from dotenv import load_dotenv
 
 from .agent import RobotAgent
-from .camera import Camera, DatasetCamera
+from .camera import Camera, DatasetCamera, StationCamera
 from .tools import build_robot_server
 from .trace import RunLog
 from .vla_policy import load_policy
@@ -51,7 +51,10 @@ async def run(args: argparse.Namespace) -> None:
     log = RunLog(args.log_dir)
     print(f"📁 trace: {log.dir}")
 
-    if args.camera_source == "dataset":
+    if args.camera_source == "station":
+        camera = StationCamera.from_env()
+        print(f"Camera: Station {camera.server}, views {camera.views}")
+    elif args.camera_source == "dataset":
         camera = DatasetCamera(
             repo_id=os.getenv("DATASET_REPO", "FN8211/Hackthon-OOD"),
             image_key=os.getenv("DATASET_IMAGE_KEY", "observation.images.third_person"),
@@ -86,7 +89,8 @@ async def run(args: argparse.Namespace) -> None:
     server, tool_names = build_robot_server(camera, policy, log, float(os.getenv("VLA_MAX_DURATION_S", "60")))
 
     try:
-        async with RobotAgent(server, tool_names, model=model, log=log) as agent:
+        async with RobotAgent(server, tool_names, model=model, log=log,
+                              target_mode=getattr(policy, "target", "point")) as agent:
             print(f"Ready (model={model}). Say/type 'exit' to quit. Ctrl+C stops the robot.")
             while True:
                 log.new_turn()
@@ -121,9 +125,10 @@ def cli() -> None:
     load_dotenv()
     p = argparse.ArgumentParser()
     p.add_argument("--text", action="store_true", help="keyboard in / print out, no ElevenLabs")
-    p.add_argument("--camera-source", choices=["dataset", "webcam"],
+    p.add_argument("--camera-source", choices=["station", "dataset", "webcam"],
                    default=os.getenv("CAMERA_SOURCE", "dataset"),
-                   help="dataset = random frame from DATASET_REPO; webcam = live camera")
+                   help="station = robot cameras via NormaCore Station; dataset = random frame from DATASET_REPO; "
+                        "webcam = local camera")
     p.add_argument("--camera", type=int, default=int(os.getenv("CAMERA_INDEX", "0")))
     p.add_argument("--log-dir", default=os.getenv("TRACE_DIR", "logs"), help="root folder for run traces")
     try:

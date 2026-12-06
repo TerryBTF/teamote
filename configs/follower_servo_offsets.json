@@ -1,0 +1,39 @@
+{
+  "bus": "5B61034577 (follower)",
+  "saved": "2026-12-04T10:35:29",
+  "note": "EEPROM position offset (reg 0x1F) of each follower servo, equal to the values used while recording Hackthon-OOD (2026-12-03). Restore by writing raw_hex back with EEPROM unlocked.",
+  "motors": {
+    "1": {
+      "raw_hex": "60f9",
+      "decoded": -352
+    },
+    "2": {
+      "raw_hex": "e007",
+      "decoded": 2016
+    },
+    "3": {
+      "raw_hex": "cd07",
+      "decoded": 1997
+    },
+    "4": {
+      "raw_hex": "6bfb",
+      "decoded": -875
+    },
+    "5": {
+      "raw_hex": "5ef8",
+      "decoded": -94
+    },
+    "6": {
+      "raw_hex": "8207",
+      "decoded": 1922
+    },
+    "7": {
+      "raw_hex": "9405",
+      "decoded": 1428
+    },
+    "8": {
+      "raw_hex": "a405",
+      "decoded": 1444
+    }
+  }
+}

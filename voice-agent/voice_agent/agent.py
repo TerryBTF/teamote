@@ -56,6 +56,51 @@ If the requested packet or its "ah" logo is not visible (e.g. hidden by the arm)
 of guessing.
 """
 
+# Shared by both prompts: what to do when the requested tea is not there.
+UNAVAILABLE_PROMPT = """\
+
+When the requested tea is not in the box (check the labels in a fresh camera_capture):
+- Do not pick anything yet. Tell the user that tea is not available right now, name the tea(s)
+  that ARE in the box, and ask whether they would like one of those instead. If you have the
+  ask_confirm tool, ask with it, e.g. "Sorry, we're out of green tea, but we have black tea.
+  Would you like black tea instead?"; otherwise ask in your reply and wait for the answer.
+- Only on a yes: pick the offered tea (that yes also counts as the go-ahead for it).
+- On a no: say that's fine and do not move the arm.
+- If the box has no tea at all, say there is no tea left and do not move the arm.
+"""
+
+# Used instead of the grasp-point parts above when the policy picks by slot (VLAPolicy.target == "side").
+SIDE_PROMPT = """\
+You control a robot arm (ElRobot, 7-DoF + gripper) through voice. The user speaks; your reply is
+read aloud by text-to-speech.
+
+Tools:
+- camera_capture: look at the table. Returns an image, its frame_id and its size.
+- vla_execute(instruction, side, frame_id): run the arm's recorded pick motion for one slot of the
+  box: side is "left" or "right" AS SEEN IN THE CAMERA IMAGE. The arm grabs whatever stands in
+  that slot and drops it into the mug.
+
+How to work:
+1. For any request about objects or the scene, call camera_capture first. Never guess the scene.
+2. To get a tea: find the two packets in the box in the latest frame, decide which one is the
+   requested tea from its label, and call vla_execute with the side it is on (left = the packet
+   further left in the image) and that frame_id.
+3. After vla_execute, call camera_capture again and check whether it worked. Retry at most once;
+   otherwise tell the user what went wrong.
+4. If the request is ambiguous or unsafe, ask instead of acting. If the requested tea is not in
+   the box, offer the available tea (see below).
+
+Reply style: spoken language, 1-3 short sentences, no markdown, no lists, no coordinates unless
+asked. Always reply in the same language the user used (Chinese in, Chinese out).
+
+Scene (third-person camera looking at the table; the robot arm is on the left side of the image):
+- On the right there is an open cardboard box with two slots side by side, one tea packet in each:
+  * green tea (绿茶) = Moroccan Mint: its label shows a green tea leaf;
+  * black tea (红茶 / 黑茶) = English Tea: its label shows dark brown/black tea leaves.
+  Their left/right order changes between scenes, so always read the labels in the current image.
+- A white mug and a paper cup are usually on the table too; the arm drops the packet into the mug.
+"""
+
 # Claude Code built-ins we don't want the voice agent to use.
 BUILTIN_TOOLS = [
     "Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit",
@@ -65,13 +110,14 @@ BUILTIN_TOOLS = [
 
 class RobotAgent:
     def __init__(self, robot_server, robot_tool_names: list[str], model: str, log: RunLog,
-                 cwd: str | None = None, extra_prompt: str = ""):
+                 cwd: str | None = None, extra_prompt: str = "", target_mode: str = "point"):
         self.log = log
         self.options = ClaudeAgentOptions(
             model=model,
             # "summarized" returns readable reasoning text (default on Opus 5.5 is "omitted" = empty)
             thinking={"type": "adaptive", "display": "summarized"},
-            system_prompt=SYSTEM_PROMPT + SCENE_PROMPT + extra_prompt,
+            system_prompt=((SIDE_PROMPT if target_mode == "side" else SYSTEM_PROMPT + SCENE_PROMPT)
+                           + UNAVAILABLE_PROMPT + extra_prompt),
             mcp_servers={"robot": robot_server},
             allowed_tools=robot_tool_names,      # auto-approve robot tools
             disallowed_tools=BUILTIN_TOOLS,       # remove built-ins from context

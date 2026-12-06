@@ -2,8 +2,11 @@
 
 Claude calls the `vla_execute` tool with:
     instruction : natural-language task, e.g. "pick up the red cup"
-    x, y        : pixel coordinates of the grasp point in the camera frame Claude just saw
-                  (origin top-left, x to the right, y down, size = request.image_size)
+    and, depending on the policy's `target` mode:
+    x, y        : (target = "point") pixel coordinates of the grasp point in the camera frame Claude
+                  just saw (origin top-left, x to the right, y down, size = request.image_size)
+    side        : (target = "side") which slot to pick from, one of the policy's `sides`, e.g.
+                  "left" / "right" as seen in the table camera image
 
 Your implementation receives a `VLARequest` and runs the closed-loop control until
 done / timeout / stop. It runs in a worker thread, so blocking code is fine.
@@ -27,8 +30,8 @@ import numpy as np
 class VLARequest:
     instruction: str
     """Language prompt for the policy, written by Claude."""
-    target_xy: tuple[int, int]
-    """Grasp point in pixels, in the frame `frame` (i.e. image_size coordinates)."""
+    target_xy: Optional[tuple[int, int]]
+    """Grasp point in pixels, in the frame `frame` (i.e. image_size coordinates); None in side mode."""
     image_size: tuple[int, int]
     """(width, height) of the frame the point refers to."""
     frame: Optional[np.ndarray]
@@ -39,9 +42,13 @@ class VLARequest:
     log_dir: Optional[Path] = None
     """Per-call trace folder (logs/<run>/vla/<call_id>/). Write your own debug output here:
     per-step frames, actions, joint states, etc. None if tracing is off."""
+    side: Optional[str] = None
+    """Side mode only: the slot Claude chose, e.g. "left" / "right" (as seen in the camera image)."""
 
     @property
-    def target_xy_normalized(self) -> tuple[float, float]:
+    def target_xy_normalized(self) -> tuple[float, float] | None:
+        if self.target_xy is None:
+            return None
         w, h = self.image_size
         return self.target_xy[0] / w, self.target_xy[1] / h
 
@@ -60,7 +67,13 @@ GetFrame = Callable[[], np.ndarray]
 
 
 class VLAPolicy(ABC):
-    """Base class. Implement `execute`; optionally override `load` / `shutdown`."""
+    """Base class. Implement `execute`; optionally override `load` / `shutdown`.
+
+    target: what Claude gives vla_execute besides the instruction. "point" = a grasp pixel (x, y);
+    "side" = one of `sides` (e.g. a replay policy with one recorded trajectory per slot)."""
+
+    target: str = "point"
+    sides: tuple[str, ...] = ()
 
     def __init__(self) -> None:
         self._stop = threading.Event()
@@ -118,7 +131,8 @@ class DummyVLAPolicy(VLAPolicy):
             time.sleep(0.1)
         return VLAResult(
             True,
-            f"[dummy] would execute '{req.instruction}' at pixel {req.target_xy} "
+            f"[dummy] would execute '{req.instruction}' at "
+            f"{'side ' + str(req.side) if req.side else 'pixel ' + str(req.target_xy)} "
             f"of {req.image_size[0]}x{req.image_size[1]} frame; no robot motion",
         )
 

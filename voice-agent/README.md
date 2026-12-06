@@ -28,6 +28,8 @@ macOS 第一次运行会请求摄像头和麦克风权限，授权给终端即�
 - 原图 224×224，放大到 672×672 后给 Claude 看。Claude 在 672 的图上给坐标，`vla_execute` 自动换算回 224 的原图坐标交给 policy（`req.target_xy`），日志里两种坐标都有。
 - 同一轮对话里场景固定，用户每说一句新话才换一个新场景。
 - `DATASET_FRAME_MODE=start` 只从每个 episode 开头几帧抽（机械臂还没挡住茶包），`random` 是任意一帧。
+- 真机动作（暂代 VLA）：`VLA_POLICY=voice_agent.replay_policy:ReplayVLAPolicy`。`vla_execute(instruction, side)`：Claude 在 table 相机画面里认出想要的茶在盒子的左边还是右边，传 `side=left|right`；回放对应位置录好的轨迹（`VLA_REPLAY_SIDES=left=29,right=1`；数据集 task "1" 都是抓右边、task "2" 都是抓左边）。用 `scripts/replay_episode.py`：先慢速对齐首帧，再按 10 Hz 回放，✋/stop 立即停住保持姿态。盒子要摆在录制时的位置。teleop 运行时会拒绝执行。`VLA_REPLAY_DRY_RUN=1` 只算不动。
+- 接机器人摄像头（真机用这个）：`CAMERA_SOURCE=station`。机器人的 USB 摄像头被 NormaCore Station 占用，不是 `/dev/video*`，所以从 Station 的 usbvideo 队列读帧。`STATION_CAMERAS=table=Trust,wrist=USB Camera` 按产品名匹配，第一个视角（table）是 `vla_execute` 指点用的；`camera_capture` 可以带 `view=wrist` 看夹爪视角。检查：`uv run python -m voice_agent.camera --save /tmp/cams`。摄像头重新插拔后要重启 Station。
 - 接真摄像头：`CAMERA_SOURCE=webcam` 或 `--camera-source webcam`。
 
 场景说明写在 `agent.py` 的 `SCENE_PROMPT` 里：右边纸盒里有绿茶和红茶两包，抓取点是标签最顶上的 "ah" logo 中心。

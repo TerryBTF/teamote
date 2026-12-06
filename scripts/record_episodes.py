@@ -204,7 +204,8 @@ def export(args, session: Session):
         cmd = [str(STATION_DIR / "dataset-generator"), "-no-tui",
                "-episode.duration", "100000", "-episode.min-commands", str(args.min_commands),
                "-from", str(ep["start"]), "-to", str(ep["end"]), "-robot", args.server,
-               "-output", str(prefix), "-task", session.data["task"]]
+               # replay-recorded episodes carry their own task (from the source dataset)
+               "-output", str(prefix), "-task", ep.get("task") or session.data["task"]]
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=STATION_DIR)
         if merged.exists():
             parts.append(merged)

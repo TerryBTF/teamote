@@ -90,6 +90,8 @@ main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(330px, 1fr)
 #ring.fire { animation: pop .35s ease-out; }
 #startOverlay { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(#0008, #000d); }
 #startOverlay button { font-size: 17px; font-weight: 700; padding: 14px 24px; border-radius: 14px; border: 0; background: var(--accent); color: #111; cursor: pointer; }
+#camSel { position: absolute; bottom: 10px; left: 10px; z-index: 3; max-width: 60%; font: 11px var(--mono); color: #fff; background: #000b; border: 1px solid #fff4; border-radius: 6px; padding: 4px 6px; }
+#camSel[hidden] { display: none; }
 #camErr { color: #fff; text-align: center; padding: 0 20px; margin-top: 10px; font-size: 13px; }
 
 /* order */
@@ -132,6 +134,9 @@ body.mode-voice #ring, body.mode-voice #canvas { display: none; }
 #mug.done .steam path { animation: steam 2.4s infinite ease-in-out; }
 #mug.done .steam path:nth-child(2) { animation-delay: .8s } #mug.done .steam path:nth-child(3) { animation-delay: 1.6s }
 #mugCaption { text-align: center; font-weight: 700; margin-top: 4px; }
+/* Mug illustration + "Empty mug" caption hidden: the real camera shows the mug. The elements stay in the
+   DOM because the timeline reads the caption text (renderMug / look events). */
+#mugWrap, #mugCaption { display: none; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; justify-content: center; }
 .chip { font: 12px var(--mono); padding: 4px 8px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); }
 .chip.out { color: var(--bad); border-color: #ff5c5c55; }
@@ -261,6 +266,7 @@ details.card summary::-webkit-details-marker { display: none; }
       <canvas id="canvas"></canvas>
       <div class="corners"></div>
       <span class="tag" data-i18n="camTag"></span>
+      <select id="camSel" hidden title="camera"></select>
       <div id="ring" class="idle">
         <div class="rsv">
           <svg viewBox="0 0 70 70"><circle class="track" cx="35" cy="35" r="30" fill="none" stroke-width="6"/>
@@ -381,6 +387,9 @@ const I18N = {
     transcribing: "transcribing…", waitYesNo: "Waiting for a yes or no.", busy: "Robot is busy — say “stop” to interrupt.",
     stopped: "✋ STOP — no more arm motion", camHttps: "Webcam/mic need HTTPS on another computer: run the server with --https.",
     mpFail: "Gesture model failed to load (needs internet for MediaPipe): ",
+    camBusy: "Camera could not start: another app/tab is using it, or its USB bus is out of bandwidth (other USB cameras streaming on the same bus, e.g. Station). Close them or move those cameras to another USB port, then try again.",
+    camDenied: "Camera permission blocked: allow it from the icon in the address bar and reload. Ubuntu snap Firefox: run  snap connect firefox:camera",
+    camNone: "No camera found (check  ls /dev/video*).", mpCpu: "GPU unavailable; gesture model running on CPU.",
   },
   zh: {
     tagline: "挥挥手或说一句——机器人帮你泡茶。", stop: "✋ 停止", start: "开启摄像头、麦克风和声音",
@@ -412,6 +421,9 @@ const I18N = {
     transcribing: "识别中…", waitYesNo: "请回答是或否。", busy: "机器人正在工作——说 “stop” 可以打断。",
     stopped: "✋ 已停止——机械臂不会再动", camHttps: "在另一台电脑上使用摄像头/麦克风需要 HTTPS：用 --https 启动服务器。",
     mpFail: "手势模型加载失败（需要联网加载 MediaPipe）：",
+    camBusy: "摄像头无法启动：可能被其他程序/标签页占用，或所在 USB 总线带宽不够（同一总线上还有别的 USB 摄像头在推流，比如 Station）。关掉它们或把那些摄像头换到别的 USB 口后重试。",
+    camDenied: "摄像头权限被拒绝：点地址栏的图标允许后刷新。Ubuntu 的 snap 版 Firefox 需运行  snap connect firefox:camera",
+    camNone: "没有找到摄像头（检查  ls /dev/video*）。", mpCpu: "GPU 不可用，手势模型改用 CPU 运行。",
   },
 };
 let lang = localStorage.getItem("teamote.lang") || "en";
@@ -705,7 +717,7 @@ function onTool(ev) {
       break;
     case "vla_start":
       lastVla = a.instruction || "";
-      tl("🤖", t.vla + (a.instruction || ""), a.xy ? `grasp point (${a.xy[0]}, ${a.xy[1]})` : "", "", ev.image);
+      tl("🤖", t.vla + (a.instruction || ""), a.xy ? `grasp point (${a.xy[0]}, ${a.xy[1]})` : a.side ? `${a.side} packet` : "", "", ev.image);
       break;
     case "vla_execute": {
       tl(r.ok ? "✅" : "✕", r.ok ? t.vlaOk : t.vlaFail, `${r.message || ""}${r.duration_s ? ` · ${r.duration_s}s` : ""}`, r.ok ? "ok" : "fail");
@@ -965,17 +977,70 @@ function loop() {
   }
   requestAnimationFrame(loop);
 }
+// ---- camera choice: the laptop's built-in webcam by default, switchable from the corner menu
+const BUILTIN_CAM = /integrated|built-?in|internal|facetime|内置/i;
+let camStream = null;
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+async function openCam(deviceId) {
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  const tries = deviceId
+    ? [{ deviceId: { exact: deviceId }, ...size }, { deviceId: { exact: deviceId } }]
+    : [{ facingMode: "user", ...size }, true];
+  let err;
+  for (const video of tries) {
+    try { return await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
+    catch (e) { err = e; if (e.name !== "OverconstrainedError" && e.name !== "TypeError") break; }
+  }
+  throw err;
+}
+async function useStream(stream) {
+  if (camStream && camStream !== stream) camStream.getTracks().forEach((t) => t.stop());
+  camStream = stream;
+  $("video").srcObject = stream; await $("video").play();
+  lastVideoTime = -1;
+}
+async function fillCamList() {
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+  const cur = camStream?.getVideoTracks()[0]?.getSettings().deviceId;
+  $("camSel").innerHTML = cams.map((d, i) =>
+    `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? "selected" : ""}>📷 ${esc(d.label || "camera " + (i + 1))}</option>`).join("");
+  $("camSel").hidden = cams.length < 2;
+  return cams;
+}
+$("camSel").onchange = async (e) => {
+  try { await useStream(await openCam(e.target.value)); lsSet("teamote.cam", e.target.value); }
+  catch (err) { addMsg("err", camErrText(err)); }
+  fillCamList();
+};
+function camErrText(e) {
+  if (location.protocol === "http:" && !["localhost", "127.0.0.1"].includes(location.hostname)) return T().camHttps;
+  if (e?.name === "NotReadableError" || e?.name === "AbortError") return T().camBusy + " (" + e.name + ")";
+  if (e?.name === "NotAllowedError" || e?.name === "SecurityError") return T().camDenied + " (" + e.name + ")";
+  if (e?.name === "NotFoundError") return T().camNone;
+  return String(e);
+}
 async function startCamera() {
   $("startBtn").textContent = "…";
+  $("camErr").textContent = "";
   try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
   unlockAudio();
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    $("video").srcObject = stream; await $("video").play();
+    const saved = lsGet("teamote.cam");
+    let stream;
+    try { stream = await openCam(saved); } catch (e) { if (!saved) throw e; stream = await openCam(null); }
+    await useStream(stream);
+    // Labels are only readable after permission: if this isn't the built-in webcam and one exists, switch to it.
+    const cams = await fillCamList();
+    const curLabel = stream.getVideoTracks()[0]?.label || "";
+    const builtin = cams.find((d) => BUILTIN_CAM.test(d.label));
+    if (!saved && builtin && !BUILTIN_CAM.test(curLabel)) {
+      try { await useStream(await openCam(builtin.deviceId)); await fillCamList(); } catch {}
+    }
   } catch (e) {
     $("startBtn").textContent = T().start;
-    $("camErr").textContent = location.protocol === "http:" && !["localhost", "127.0.0.1"].includes(location.hostname)
-      ? T().camHttps : String(e);
+    $("camErr").textContent = camErrText(e);
+    console.error("camera", e);
     return;
   }
   $("startOverlay").style.display = "none";
@@ -983,10 +1048,12 @@ async function startCamera() {
   try {
     const { FilesetResolver, GestureRecognizer } = await import(`${MP}/vision_bundle.mjs`);
     const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
-    recognizer = await GestureRecognizer.createFromOptions(files, {
-      baseOptions: { modelAssetPath: MODEL, delegate: "GPU" }, runningMode: "VIDEO", numHands: 1 });
+    const make = (delegate) => GestureRecognizer.createFromOptions(files, {
+      baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: "VIDEO", numHands: 1 });
+    try { recognizer = await make("GPU"); }
+    catch (e) { console.warn("MediaPipe GPU failed, using CPU", e); recognizer = await make("CPU"); addMsg("sys", T().mpCpu); }
   } catch (e) {
-    addMsg("err", T().mpFail + e.message);
+    addMsg("err", T().mpFail + (e?.message || e));
   }
   requestAnimationFrame(loop);
 }

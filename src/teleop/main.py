@@ -333,11 +333,16 @@ def make_config(args) -> MotorConfig:
         config.angle_joints = frozenset()
     if args.gripper_leader_range:
         config.leader_range_override[8] = tuple(args.gripper_leader_range)
+    if args.gripper_proportional:
+        config.gripper_threshold_pct = None
     if Path(args.offsets).exists():
         config.joint_offsets = {int(k): int(v) for k, v in json.loads(Path(args.offsets).read_text()).items()}
-    logger.info("mapping=%s angle_joints=%s offsets=%s gripper_leader_range=%s", args.mapping,
+    gripper = ("proportional" if config.gripper_threshold_pct is None else
+               f"binary: leader > {config.gripper_threshold_pct:g}% -> {config.gripper_open_goal} open, "
+               f"else {config.gripper_closed_goal} closed")
+    logger.info("mapping=%s angle_joints=%s offsets=%s gripper_leader_range=%s gripper=%s", args.mapping,
                 sorted(config.angle_joints), config.joint_offsets or "{} (none)",
-                config.leader_range_override.get(8))
+                config.leader_range_override.get(8), gripper)
     return config
 
 
@@ -409,6 +414,9 @@ def main():
                         help="JSON of per-joint follower-leader offsets (steps); missing file = all zero")
     parser.add_argument("--gripper-leader-range", type=int, nargs=2, metavar=("CLOSED", "OPEN"),
                         help="leader gripper raw positions used as 0%%/100%% (default from config.py: 1106 2352)")
+    parser.add_argument("--gripper-proportional", action="store_true",
+                        help="follower gripper follows the leader proportionally instead of the default "
+                             "binary open/closed at the 20%% leader threshold")
     parser.add_argument("--capture-offsets", choices=["leader", "follower", "both"],
                         help="record per-joint offsets (teleop stopped, torque off): 'leader' then 'follower' "
                              "for a two-step capture, or 'both' if the arms are already in the same pose")

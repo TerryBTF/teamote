@@ -59,5 +59,16 @@ class MotorConfig:
     leader_range_override: dict[int, tuple[int, int]] = field(
         default_factory=lambda: {8: (1106, 2352)})
 
+    # Binary gripper (M8): leader opening above `gripper_threshold_pct` % of its usable range
+    # (leader_range_override[8]) -> follower fully open, otherwise fully closed. Open/closed goals are
+    # the min/max of the M8 command in Hackthon-OOD episode 1. None = proportional mapping.
+    gripper_threshold_pct: float | None = 20.0
+    gripper_closed_goal: int = 1230
+    gripper_open_goal: int = 2822
+    # Binary gripper moves at full speed/acceleration (ST3215 max speed ~3400 steps/s; accel register
+    # 0-254 in units of 100 steps/s^2). Proportional mode keeps the distance-based profile.
+    gripper_speed: int = 3400
+    gripper_accel: int = 254
+
     def get_current_threshold(self, motor_id: int) -> int:
         return self.per_motor_current_threshold.get(motor_id, self.current_threshold)

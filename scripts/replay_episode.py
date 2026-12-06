@@ -78,6 +78,38 @@ def encoder_steps(positions):
                  for value, (lo, hi) in zip(positions, RECORDED_RANGES))
 
 
+GRIPPER_FAST = (3400, 254)  # max speed / acceleration, as in the binary-gripper teleop
+# Binary gripper during replay: dataset M8 action (fraction of the follower range) above this -> open.
+# 0.21 ~ the teleop's 20 % leader threshold mapped onto the follower arc.
+GRIPPER_THRESHOLD, GRIPPER_OPEN, GRIPPER_CLOSED = 0.21, 2822, 1230
+
+
+def build_targets(rows, fps, rate, binary_gripper):
+    """Reference states and goals (encoder steps) at `rate` Hz from an episode recorded at `fps` Hz.
+
+    Arm joints: linear interpolation between consecutive frames; each value keeps its own timestamp
+    (control step i is at time i/rate, between frames floor(i*fps/rate) and the next), so nothing is
+    shifted earlier. Gripper with binary_gripper: open/closed from the frame's own action, held between
+    frames (not interpolated)."""
+    if rate % fps:
+        raise ValueError(f'--rate must be a multiple of the dataset fps ({fps})')
+    k = rate // fps
+    states = [r['observation.state'] for r in rows]
+    actions = [r['action'] for r in rows]
+    reference, goals = [], []
+    for i in range((len(rows) - 1) * k + 1):
+        j, a = divmod(i, k)
+        a /= k
+        nxt = min(j + 1, len(rows) - 1)
+        lerp = lambda seq: [x + a * (y - x) for x, y in zip(seq[j], seq[nxt])]
+        reference.append(encoder_steps(lerp(states)))
+        goal = list(encoder_steps(lerp(actions)))
+        if binary_gripper:
+            goal[GRIPPER_ID - 1] = GRIPPER_OPEN if actions[j][GRIPPER_ID - 1] > GRIPPER_THRESHOLD else GRIPPER_CLOSED
+        goals.append(tuple(goal))
+    return reference, goals
+
+
 def step_distance(a, b):
     distance = abs(a - b) % ENCODER_MODULUS
     return min(distance, ENCODER_MODULUS - distance)
@@ -159,7 +191,10 @@ def ideal_replay(reference, goals, fps, log):
         actual = target
 
 
-async def station_replay(args, reference, goals, fps, log, runner=None):
+async def station_replay(args, reference, goals, fps, log, runner=None, hooks=None):
+    """Align to reference[0], then execute `goals` at `fps` (or the policy). Returns False if hooks.ready()
+    declined to start (user quit), True after a full run. hooks (optional): async ready() after alignment,
+    started() right before the first command, finished() right after the last one."""
     # Use the same Station client, message decoder, and bus writer as the repo's teleop.
     sys.path.insert(0, str(args.repo / 'src/teleop'))
     from main import BusReader, new_station_client
@@ -277,8 +312,14 @@ async def station_replay(args, reference, goals, fps, log, runner=None):
             then = 'Policy running — press Ctrl+C to stop (the arm holds its pose).'
         else:
             then = f'Policy running for {args.max_steps} steps (Ctrl+C stops earlier).'
+        if hooks is not None:
+            then = 'Waiting for SPACE.'
         print(f'First frame aligned: max error {max(errors)} steps '
               f'({max(errors) * 360 / ENCODER_MODULUS:.1f}°). {then}', flush=True)
+        if hooks is not None:
+            if not await hooks.ready():
+                return False
+            hooks.started()
 
         start = time.monotonic()
         # GT replay: the recorded episode's length. Policy mode: no limit unless --max-steps was given —
@@ -300,6 +341,11 @@ async def station_replay(args, reference, goals, fps, log, runner=None):
                     chunk = await loop.run_in_executor(None, runner.infer, state_norm, jpegs)
                     inference_ms = 1000 * (time.monotonic() - t_inf)
                     pending = [encoder_steps(a) for a in chunk]
+                    if getattr(args, 'binary_gripper', False):
+                        # Binary gripper interface: model's M8 output above the threshold -> open, else closed.
+                        pending = [p[:GRIPPER_ID - 1]
+                                   + (GRIPPER_OPEN if a[GRIPPER_ID - 1] > args.gripper_threshold else GRIPPER_CLOSED,)
+                                   + p[GRIPPER_ID:] for p, a in zip(pending, chunk)]
                     start = time.monotonic() - index / fps
                     print(f'frame {index:4d}: inferred {len(pending)} actions in {inference_ms:.0f} ms', flush=True)
                     # Sanity limit on the arm joints (gripper excluded: its goal is legitimately far from
@@ -328,10 +374,16 @@ async def station_replay(args, reference, goals, fps, log, runner=None):
                     continue
                 distance = step_distance(motor.present_position, goal)
                 speed, accel = speed_and_accel_for_distance(distance, config)
+                if getattr(args, 'binary_gripper', False) and motor_id == GRIPPER_ID:
+                    speed, accel = GRIPPER_FAST  # same as the binary-gripper teleop
                 commands.append(MotorCommand(motor_id=motor_id, goal=goal, speed=speed, accel=accel))
             if commands:
                 commanded = True
                 await send(commands)
+        if hooks is not None:
+            hooks.finished()
+            print('Replay done.', flush=True)
+            return True
         if args.release_at_end:
             await set_torque(client, args.follower_bus, list(MOTOR_IDS), enable=False)
             print('Replay done; follower torque released.', flush=True)
@@ -353,10 +405,164 @@ async def station_replay(args, reference, goals, fps, log, runner=None):
         await asyncio.gather(reader_task, *([obs_task] if obs_task else []), return_exceptions=True)
 
 
+def parse_episode_list(spec, total):
+    """'1-69', '3,5,7-9' or None (all) -> sorted episode numbers (1-based)."""
+    if not spec:
+        return list(range(1, total + 1))
+    out = set()
+    for part in spec.split(','):
+        lo, _, hi = part.strip().partition('-')
+        out.update(range(int(lo), int(hi or lo) + 1))
+    bad = [e for e in out if not 1 <= e <= total]
+    if bad:
+        raise ValueError(f'Episodes out of range 1–{total}: {bad}')
+    return sorted(out)
+
+
+class RecordSession:
+    """~/datasets/<name>/episodes.json, compatible with scripts/record_episodes.py --export-only.
+
+    Adds `processed` (source episodes already handled, kept or dropped) so a re-run resumes and appends."""
+
+    def __init__(self, path, dataset, rate):
+        self.path = path
+        if path.exists():
+            self.data = json.loads(path.read_text())
+        else:
+            self.data = {'task': None, 'source_dataset': str(dataset), 'rate_hz': rate, 'episodes': []}
+        self.data.setdefault('processed', [])
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(self.data, indent=2))
+        tmp.replace(self.path)
+
+
+async def batch_record(args, session):
+    """Replay many episodes back to back while Station records; log each replay's frame span."""
+    sys.path.insert(0, str(args.repo / 'src/teleop'))
+    from main import new_station_client
+    info = json.loads((args.dataset / 'meta/info.json').read_text())
+    todo = [e for e in parse_episode_list(args.episodes, info['total_episodes'])
+            if e not in session.data['processed']]
+    kept = session.data['episodes']
+    print(f'Dataset {args.dataset} -> {session.path} | {len(kept)} kept so far, {len(todo)} to go | '
+          f'{args.rate} Hz, linear interpolation, binary gripper', flush=True)
+    print("Keys while waiting: SPACE = start replay+record, '-' = drop the last kept episode, '=' = quit",
+          flush=True)
+
+    client = await new_station_client(args.server, LOGGER)
+    pointer = {'id': None}
+
+    async def follow_pointer():
+        queue = asyncio.Queue()
+        client.follow('inference-states', queue)
+        while True:
+            entry = await queue.get()
+            if entry is None:
+                raise RuntimeError('Station pointer stream closed')
+            pointer['id'] = int.from_bytes(bytes(entry.ID.ID), 'little')
+
+    pointer_task = asyncio.create_task(follow_pointer())
+    keys = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    loop.add_reader(sys.stdin.fileno(), lambda: keys.put_nowait(os.read(sys.stdin.fileno(), 1)))
+
+    def drop_last():
+        if kept:
+            gone = kept.pop()
+            session.save()
+            print(f"  dropped episode {gone['source_episode']} ({len(kept)} kept)", flush=True)
+        else:
+            print('  nothing to drop', flush=True)
+
+    async def wait_keys(prompt):
+        while not keys.empty():
+            keys.get_nowait()
+        print(prompt, flush=True)
+        while True:
+            key = await keys.get()
+            if key == b' ':
+                return True
+            if key == b'-':
+                drop_last()
+            elif key == b'=':
+                return False
+
+    class Hooks:
+        def __init__(self, ep, task):
+            self.ep, self.task, self.t0, self.start_ptr = ep, task, None, None
+
+        async def ready(self):
+            return await wait_keys(f"Episode {self.ep} aligned. SPACE = start, '-' = drop last kept, '=' = quit")
+
+        def started(self):
+            self.t0, self.start_ptr = time.monotonic(), pointer['id']
+
+        def finished(self):
+            if self.start_ptr is None or pointer['id'] is None:
+                raise RuntimeError('No Station frame pointer — is Station running?')
+            kept.append({'start': self.start_ptr, 'end': pointer['id'],
+                         'seconds': round(time.monotonic() - self.t0, 1), 'wall_time': time.strftime('%H:%M:%S'),
+                         'source_episode': self.ep, 'task': self.task})
+            session.data['processed'].append(self.ep)
+            session.save()
+            print(f'  kept episode {self.ep}: frames {self.start_ptr}->{pointer["id"]} ({len(kept)} kept)',
+                  flush=True)
+
+    try:
+        while pointer['id'] is None:
+            await asyncio.sleep(0.05)
+        for ep in todo:
+            rows, fps, task = read_episode(args.dataset, ep)
+            reference, goals = build_targets(rows, fps, args.rate, binary_gripper=True)
+            print(f'\nEpisode {ep}: prompt {task!r}, {len(rows)} frames @ {fps} Hz -> {len(goals)} steps @ '
+                  f'{args.rate} Hz. Moving to its first frame ...', flush=True)
+            if not await station_replay(args, reference, goals, args.rate, lambda *a: None, None,
+                                        Hooks(ep, task)):
+                print('Quit. Re-run the same command to continue (appends).', flush=True)
+                return
+        await wait_keys("All requested episodes done. '-' = drop the last kept episode, '=' = quit")
+    finally:
+        loop.remove_reader(sys.stdin.fileno())
+        pointer_task.cancel()
+        await asyncio.gather(pointer_task, return_exceptions=True)
+
+
+def run_batch(args):
+    import termios
+    import tty
+    args.binary_gripper = True
+    running = teleop_processes()
+    if running:
+        print(f'Teleop is running (pid {", ".join(map(str, running))}); stop it first.', file=sys.stderr)
+        return 1
+    session = RecordSession(args.datasets_dir / args.record_name / 'episodes.json', args.dataset, args.rate)
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        asyncio.run(batch_record(args, session))
+    except KeyboardInterrupt:
+        print('\nInterrupted. Kept episodes are saved; re-run to continue (appends).', file=sys.stderr)
+        return 130
+    except (OSError, RuntimeError, ValueError, ImportError) as exc:
+        print(f'\nStopped: {exc}\nKept episodes are saved; re-run to continue with this episode.', file=sys.stderr)
+        return 1
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    kept = session.data['episodes']
+    print(f'\n{len(kept)} episodes kept in {session.path}. Export with:\n'
+          f'  cd ~/norma-core/software/station/examples/st3215-remote-teleop-py && uv run --with pyarrow python '
+          f'{args.repo}/scripts/record_episodes.py --name {args.record_name} --task "<task>" --export-only')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dataset', type=Path, default=DEFAULT_DATASET)
-    parser.add_argument('--episode', type=int, required=True, help='Episode number, starting at 1')
+    parser.add_argument('--episode', type=int, help='Episode number, starting at 1 (single replay / policy)')
     parser.add_argument('--csv', type=Path, help='Optional new file for the tracking trace')
     parser.add_argument('--hardware', action='store_true', help='Send commands to the physical follower')
     parser.add_argument('--server', help='NormaCore Station address (hardware only)')
@@ -376,7 +582,26 @@ def main():
     policy.add_argument('--max-steps', type=int, help='Stop after this many control steps (default: no limit, stop with Ctrl+C)')
     policy.add_argument('--max-jump', type=int, default=800,
                         help='Abort if a predicted arm-joint goal is this many steps from the current position')
+    policy.add_argument('--binary-gripper', action='store_true',
+                        help=f'Binary gripper: model M8 output > --gripper-threshold -> {GRIPPER_OPEN} (open), '
+                             f'else {GRIPPER_CLOSED} (closed), at max speed. Default: continuous (unchanged)')
+    policy.add_argument('--gripper-threshold', type=float, default=GRIPPER_THRESHOLD,
+                        help=f'Threshold on the model gripper output for --binary-gripper (default {GRIPPER_THRESHOLD})')
+    record = parser.add_argument_group('replay + record (regenerate data while Station records)')
+    record.add_argument('--record-name', help='Replay episodes back to back and log each replay into '
+                                              '~/datasets/<name>/episodes.json (appends; re-run resumes)')
+    record.add_argument('--episodes', help='Which episodes, e.g. "1-69" or "3,5,7-9" (default: all)')
+    record.add_argument('--rate', type=int, default=30, help='Control rate in Hz for replay+record (default 30)')
+    record.add_argument('--datasets-dir', type=Path, default=Path.home() / 'datasets')
     args = parser.parse_args()
+    if args.record_name:
+        if args.policy:
+            parser.error('--record-name replays the dataset; it cannot be combined with --policy')
+        if not args.hardware or not args.server or not args.follower_bus or args.follower_bus == 'auto':
+            parser.error('--record-name needs --hardware --server <host> --follower-bus <serial>')
+        return run_batch(args)
+    if args.episode is None:
+        parser.error('--episode is required (or use --record-name for replay + record)')
     if args.policy and not args.hardware:
         parser.error('--policy needs --hardware (live observations come from Station)')
     if args.hardware and (not args.server or not args.follower_bus or args.follower_bus == 'auto'):

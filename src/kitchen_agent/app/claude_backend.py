@@ -6,7 +6,7 @@
                  events ──► page bus: timeline (👁 camera, 🤖 VLA, ❓ confirm, 💭 thinking),
                                        robot subtitles + ElevenLabs voice for everything Claude says
 
-Camera and VLA policy come from voice-agent's env settings (CAMERA_SOURCE=dataset|webcam,
+Camera and VLA policy come from voice-agent's env settings (CAMERA_SOURCE=station|dataset|webcam,
 VLA_POLICY=module:Class, ...), see voice-agent/README.md. The Claude session stays open across
 requests, so voice follow-ups keep their context. Traces go to logs/claude/<time>/ (camera frames,
 VLA requests, Claude thinking), served to the page under /api/claude/<path>.
@@ -57,7 +57,8 @@ class ClaudeBackend:
                                            float(os.getenv("VLA_MAX_DURATION_S", "60")),
                                            confirm=self._confirm_cb, session=self.session)
         self.model = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
-        self.agent = RobotAgent(server, names, model=self.model, log=self.log, extra_prompt=APP_PROMPT)
+        self.agent = RobotAgent(server, names, model=self.model, log=self.log, extra_prompt=APP_PROMPT,
+                                target_mode=getattr(self.policy, "target", "point"))
         self.log.subscribe(self._on_log)
         self.log.event("run_start", model=self.model, policy=type(self.policy).__name__, app=True)
 
@@ -138,7 +139,8 @@ class ClaudeBackend:
                              result={"ok": True, "frame_id": rec.get("frame_id"), "size": rec.get("size")})
         elif k == "vla_request":                          # page: 🤖 skill + grasp point drawn on the frame
             self._push_agent(event="tool", name="vla_start",
-                             args={"instruction": rec.get("instruction"), "xy": rec.get("display_xy")},
+                             args={"instruction": rec.get("instruction"), "xy": rec.get("display_xy"),
+                                   "side": rec.get("side")},
                              image=f"/api/claude/{rec['annotated_image']}" if rec.get("annotated_image") else None,
                              result={"ok": True})
         elif k == "vla_result":
@@ -176,10 +178,16 @@ def _result_text(content) -> str:
 
 
 def _make_camera(source: str | None = None, index: int | None = None):
-    """--claude-camera / --claude-camera-index override CAMERA_SOURCE / CAMERA_INDEX from voice-agent/.env."""
-    from voice_agent.camera import Camera, DatasetCamera
+    """--claude-camera / --claude-camera-index override CAMERA_SOURCE / CAMERA_INDEX from voice-agent/.env.
 
-    if (source or os.getenv("CAMERA_SOURCE", "dataset")) == "dataset":
+    station = the robot's own cameras through NormaCore Station (STATION_CAMERAS picks them);
+    dataset = HF dataset frames (no robot); webcam = a local OpenCV camera."""
+    from voice_agent.camera import Camera, DatasetCamera, StationCamera
+
+    source = source or os.getenv("CAMERA_SOURCE", "dataset")
+    if source == "station":
+        return StationCamera.from_env()
+    if source == "dataset":
         return DatasetCamera(
             repo_id=os.getenv("DATASET_REPO", "FN8211/Hackthon-OOD"),
             image_key=os.getenv("DATASET_IMAGE_KEY", "observation.images.third_person"),

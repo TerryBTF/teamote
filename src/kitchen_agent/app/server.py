@@ -491,8 +491,9 @@ def main(argv=None):
     p.add_argument("--planner", choices=["claude", "gemini", "rule"], default="claude",
                    help="claude (default) = the team's Claude Code agent (voice-agent: camera + VLA; "
                         "needs uv sync --extra claude); rule/gemini = built-in sim agents")
-    p.add_argument("--claude-camera", choices=["dataset", "webcam"], default=None,
-                   help="camera for the Claude agent (default: $CAMERA_SOURCE or dataset frames from the HF Hub)")
+    p.add_argument("--claude-camera", choices=["station", "dataset", "webcam"], default=None,
+                   help="camera for the Claude agent: station = robot cameras via NormaCore Station "
+                        "(default: $CAMERA_SOURCE or dataset frames from the HF Hub)")
     p.add_argument("--claude-camera-index", type=int, default=None, help="webcam index for --claude-camera webcam")
     p.add_argument("--robot", choices=["sim", "station"], default="sim")
     p.add_argument("--scenario", choices=sorted(SCENARIOS), default="normal")

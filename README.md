@@ -135,6 +135,7 @@ Other controls:
 
 ```bash
 cd ~/tools/station && ./station --web --tcp          # Station, web UI http://localhost:8889
+scripts/station.sh restart                          # or: start | stop | status | log | cams (background, logs to run.log)
 uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py \
   python src/teleop/main.py --leader-server localhost --leader-bus 5B61034821 \
   --follower-server localhost --follower-bus 5B61034577
