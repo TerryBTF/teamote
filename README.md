@@ -142,3 +142,8 @@ uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py 
 ```
 
 Ctrl+C on teleop releases follower torque, so hold the arm first. Datasets and checkpoints are git-ignored; share them via the HF Hub.
+
+## License
+
+[MIT](LICENSE). [src/teleop/](src/teleop/) is adapted from NormaCore's `st3215-remote-teleop-py` example in
+[norma-core](https://github.com/norma-core/norma-core) and keeps its MIT license ([src/teleop/LICENSE](src/teleop/LICENSE)).
