@@ -149,6 +149,8 @@ uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py 
   --follower-server localhost --follower-bus 5B61034577
 ```
 
+Arm joints follow the leader's raw encoder angle plus per-joint offsets from `configs/teleop_offsets.json`, and the gripper opens or closes fully. Flags and offset capture: [src/teleop/README.md](src/teleop/README.md).
+
 Ctrl+C on teleop releases follower torque, so hold the arm first. Datasets and checkpoints are git-ignored; share them via the HF Hub.
 
 ## Policy training and deployment (tested on the arm)

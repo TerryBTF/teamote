@@ -44,7 +44,7 @@ class MotorConfig:
     # arm joints the follower goes to the leader's *raw encoder angle* (+ a fixed
     # per-joint offset), clamped into the follower's calibrated arc. This avoids
     # the percentage mapping's scale error when the two calibrated arcs differ.
-    # Joints not listed here (the gripper, M8) keep the percentage mapping.
+    # Joints not listed here (the gripper, M8) are not angle-mapped; see the gripper settings below.
     angle_joints: frozenset[int] = frozenset({1, 2, 3, 4, 5, 6, 7})
 
     # follower_raw = leader_raw + offset (encoder steps). Measured with

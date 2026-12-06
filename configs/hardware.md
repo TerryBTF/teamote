@@ -21,15 +21,19 @@ installed (otherwise the log shows `Failed to open device for camera ...: -3`).
 ## Teleop (Station path) — use our fork in `src/teleop/`
 The norma-core example maps each joint by **% of calibrated arc**; when the two arms' arcs differ
 (here M5: 279° vs 339°, M7: 356° vs 272°) the follower drifts off by up to 30° depending on pose.
-`src/teleop` maps M1–M7 by **raw encoder angle** (+ per-joint offset, clamped to the follower arc);
-the gripper (M8) keeps % mapping.
+`src/teleop` maps M1–M7 by **raw encoder angle** (+ per-joint offset, clamped to the follower arc).
+The gripper (M8) is binary by default: leader opened > 20 % → follower open (2822), else closed (1230);
+`--gripper-proportional` makes it follow proportionally.
 ```bash
 uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py \
   python ~/Documents/embodied-north-star-hackathon/src/teleop/main.py \
   --leader-server localhost --leader-bus 5B61034821 --follower-server localhost --follower-bus 5B61034577
 ```
-Optional offsets: teleop stopped, pose both arms identically by hand, then add `--capture-offsets`
-(writes `configs/teleop_offsets.json`, used automatically). `--mapping percent` = original behaviour.
+Offsets: `configs/teleop_offsets.json` is used automatically. To capture new ones, stop teleop, then run the same
+command with `--capture-offsets leader` (leader posed), pose the follower to match, and run again with
+`--capture-offsets follower`. If both arms are already in the same pose, `--capture-offsets both` does it in one step.
+The committed offsets were captured under the 12-03 calibration below; after a recalibration, restore it or capture
+again. `--mapping percent` = original behaviour. All flags: [src/teleop/README.md](../src/teleop/README.md).
 The arms must be calibrated. Do **not** recalibrate the follower in the web UI: the Calibrate page zeroes the servo
 offsets, and the recorded datasets and trained policies then no longer match the arm. Restore the recording calibration
 instead (dry run first, then `--apply`):
