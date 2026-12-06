@@ -33,3 +33,8 @@ reports/
 # local editor / Claude Code settings
 .claude/
 .pytest_cache/
+
+# local clone of the HF dataset BTF66/elrobot-teabag (datasets live on the Hub)
+elrobot-teabag/
+# python build metadata
+*.egg-info/

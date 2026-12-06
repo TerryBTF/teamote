@@ -131,10 +131,11 @@ Other controls:
 | [src/kitchen_agent/](src/kitchen_agent/) | **TeaMote** app: order dialog, web page, server, and [claude_backend.py](src/kitchen_agent/app/claude_backend.py) (connects voice-agent's Claude to the app: gesture/voice mode, ask_confirm, MCP calls shown in the conversation). The built-in sim kitchen and rule/Gemini planners are kept for offline rehearsal ([docs/07](docs/07-kitchen-agent.md)). |
 | [tests/](tests/) | Offline tests: guardrails, every sim scenario, order dialog, Gemini plumbing |
 | [voice-agent/](voice-agent/) | **The agent**: Claude Agent SDK session, `camera_capture` / `vla_execute` tools, camera sources, VLA policy interface. It also runs on its own as a terminal voice agent. |
-| [smolvla/](smolvla/) | SmolVLA fine-tuned on our dataset: data, checkpoints on the HF Hub, how to run them on the arm |
+| [smolvla/](smolvla/) | Our dataset and SmolVLA checkpoints on the HF Hub |
 | [configs/](configs/) | Hardware notes ([start here](configs/hardware.md)), Station config, camera udev rule, teleop offsets |
 | [src/teleop/](src/teleop/) | Leader → follower teleop ([changes](src/teleop/CHANGES.md)) |
-| [scripts/](scripts/) | Recording (`record_episodes.py`), replay, teleop diagnostics, bus probe, setup check |
+| [training/](training/) | SmolVLA and Diffusion Policy training (standalone package) |
+| [scripts/](scripts/) | **Policy deployment** (`run_remote_policy.py`), calibration restore, recording (`record_episodes.py`), replay, teleop diagnostics, bus probe, setup check |
 | [docs/08-demo-video.md](docs/08-demo-video.md), [video/](video/) | Demo video script and renderer |
 | [poster/](poster/) | Poster ([PDF](poster/teamote_poster.pdf)) |
 
@@ -150,7 +151,67 @@ uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py 
 
 Ctrl+C on teleop releases follower torque, so hold the arm first. Datasets and checkpoints are git-ignored; share them via the HF Hub.
 
+## Policy training and deployment (tested on the arm)
+
+The tested way to run a learned policy on the follower is
+[`scripts/run_remote_policy.py`](scripts/run_remote_policy.py). It works for SmolVLA and for Diffusion Policy (DP).
+It talks to Station over TCP, so the model can run on a separate GPU machine. It can also run on the laptop next to
+Station; [scripts/README.md](scripts/README.md) has those steps, in Chinese.
+
+**Train.** [training/](training/) is a standalone package with two trainers:
+- `scripts/train.py` fine-tunes SmolVLA from `lerobot/smolvla_base`.
+- `scripts/train_dp.py` trains DP from scratch.
+
+Both read a LeRobot v2.1 dataset, and the settings are in [training/train.yaml](training/train.yaml). See
+[training/README.md](training/README.md).
+
+**Station.** Run Station with TCP enabled on the computer that has the cameras and the follower. Use
+[configs/station.yaml](configs/station.yaml): 224-pixel cameras, and the `inference/normvla` queue for the follower bus.
+
+**GPU machine.** It needs three things:
+- the LeRobot v0.3.3 environment
+- this repository
+- a norma-core checkout with generated Python bindings in `target/gen_python` (set `NORMA_CORE` if it isn't in
+  `~/norma-core`)
+
+```bash
+# 1. preview only: prints current and target ticks, saves a labelled camera image
+python scripts/run_remote_policy.py --server STATION_IP:8888 \
+  --checkpoint <run>/checkpoints/last/pretrained_model \
+  --task "Pick up the tea bag on the left side of the box and place it in the white mug." \
+  --camera-slots 0 1 --preview-image /tmp/station-cameras.jpg
+# 2. one command, then continuous control (Ctrl+C stops)
+python scripts/run_remote_policy.py ... --execute --steps 1
+python scripts/run_remote_policy.py ... --execute --steps 0
+```
+
+- `--camera-slots 0 1` means slot 0 is the wrist camera and slot 1 is third-person. Check the preview image against
+  the real views, and swap the order if needed. NormVLA frames don't say which camera is which.
+- For DP, pass its checkpoint and leave out `--task`. DP samples with 10 DDIM steps (`--dp-inference-steps`), about
+  150 ms per prediction instead of about 1.3 s with 100-step DDPM.
+- SmolVLA and DP both replan asynchronously at 10 Hz:
+  - The next chunk is predicted in the background while the current one runs (`--chunk-steps 5 --replan-lead 3`).
+  - At the handoff, actions for time that has already passed are skipped.
+  - `--sync` restores the plain full-chunk queue.
+- Safety:
+  - Every `--execute` run turns on torque safely and first homes to the dataset start pose (`--skip-home` skips this).
+  - Arm targets are limited per step (`--max-step-ticks`) and against the current position
+    (`--max-delta-ticks`, default 200).
+  - The gripper has its own limit (`--max-gripper-delta-ticks`).
+  - Commands older than `--max-age-ms` (default 500 ms) stop the loop.
+  - Predictions more than 2 % outside the calibrated arc stop the loop before anything is sent.
+  - `--gripper-close-below` / `--gripper-squeeze-ticks` squeeze a thin tea bag so it doesn't slip.
+- Stop teleop before you run with `--execute`. The follower must have the calibration used for recording;
+  [`scripts/calibration_sync.py`](scripts/calibration_sync.py) reads and restores it from
+  [configs/follower_calibration_2026-12-03.json](configs/follower_calibration_2026-12-03.json).
+- Helpers:
+  - [`move_home.py`](scripts/move_home.py) homes the arm slowly.
+  - [`torque_hold.py`](scripts/torque_hold.py) turns on torque without moving the arm.
+  - [`resize_dataset.py`](scripts/resize_dataset.py) makes the 96-pixel dataset copy that DP uses.
+
 ## License
 
 [MIT](LICENSE). [src/teleop/](src/teleop/) is adapted from NormaCore's `st3215-remote-teleop-py` example in
 [norma-core](https://github.com/norma-core/norma-core) and keeps its MIT license ([src/teleop/LICENSE](src/teleop/LICENSE)).
+[training/](training/) is adapted from NormaCore's `smolvla_py` and contains Apache-2.0 code from Hugging Face
+([training/LICENSE.md](training/LICENSE.md)).

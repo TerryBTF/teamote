@@ -1,0 +1,39 @@
+{
+  "arm": "ElRobot follower",
+  "bus_serial": "5B61034577",
+  "saved": "2026-12-04T12:48:54",
+  "station_version": "0.1.0-beta.10 (5f4f805)",
+  "notes": [
+    "range_min/range_max: Station calibration ranges (stored in the Station data, NOT in the servos).",
+    "offset_*: servo EEPROM position offset, register 0x1F (stored IN the servo; it subtracts it from the encoder before reporting the position).",
+    "These are the values used while recording Hackthon-OOD (2026-12-03) and restored on 2026-12-04.",
+    "Restore on any Station: send st3215 FreezeCalibration(freeze=true, arcs=[freeze_arc ...]) to this bus. Station re-centres each arc on 2048 (giving back range_min/range_max) and writes offset = midpoint - 2048, i.e. exactly offset_raw_hex. Restart Station, then check.",
+    "Do NOT open the Station calibration page: it zeroes all offsets (ResetCalibration)."
+  ],
+  "motors": {
+    "1": {"range_min": 1038, "range_max": 3058, "range_frozen": true, "offset_raw_hex": "60f9", "offset_i16": -1696,
+          "freeze_arc": {"motor_id": 1, "min_angle": 1038, "max_angle": 3058, "midpoint": 352},
+          "eeprom_0x00_0x27_hex": "030a000903010000010000ff0f468c28f4010c2c2f10000010000101f4010160f90014c8190ac8c8"},
+    "2": {"range_min": 977, "range_max": 3119, "range_frozen": true, "offset_raw_hex": "e007", "offset_i16": 2016,
+          "freeze_arc": {"motor_id": 2, "min_angle": 977, "max_angle": 3119, "midpoint": 4064},
+          "eeprom_0x00_0x27_hex": "030a000903020000010000ff0f468c28f4010c2c2f10000010000101f40101e0070014c8190ac8c8"},
+    "3": {"range_min": 867, "range_max": 3229, "range_frozen": true, "offset_raw_hex": "cd07", "offset_i16": 1997,
+          "freeze_arc": {"motor_id": 3, "min_angle": 867, "max_angle": 3229, "midpoint": 4045},
+          "eeprom_0x00_0x27_hex": "030a000903030000010000ff0f468c28f4010c2c2f10000010000101f40101cd070014c8190ac8c8"},
+    "4": {"range_min": 887, "range_max": 3209, "range_frozen": true, "offset_raw_hex": "6bfb", "offset_i16": -1173,
+          "freeze_arc": {"motor_id": 4, "min_angle": 887, "max_angle": 3209, "midpoint": 875},
+          "eeprom_0x00_0x27_hex": "030a000903040000010000ff0f468c28f4010c2c2f10000010000101f401016bfb0014c8190ac8c8"},
+    "5": {"range_min": 122, "range_max": 3974, "range_frozen": true, "offset_raw_hex": "5ef8", "offset_i16": -1954,
+          "freeze_arc": {"motor_id": 5, "min_angle": 122, "max_angle": 3974, "midpoint": 94},
+          "eeprom_0x00_0x27_hex": "030a000903050000010000ff0f468c28f4010c2c2f10000010000101f401015ef80014c8190ac8c8"},
+    "6": {"range_min": 1018, "range_max": 3078, "range_frozen": true, "offset_raw_hex": "8207", "offset_i16": 1922,
+          "freeze_arc": {"motor_id": 6, "min_angle": 1018, "max_angle": 3078, "midpoint": 3970},
+          "eeprom_0x00_0x27_hex": "030a000903060000010000ff0f468c28f4010c2c2f10000010000101f4010182070014c8190ac8c8"},
+    "7": {"range_min": 499, "range_max": 3597, "range_frozen": true, "offset_raw_hex": "9405", "offset_i16": 1428,
+          "freeze_arc": {"motor_id": 7, "min_angle": 499, "max_angle": 3597, "midpoint": 3476},
+          "eeprom_0x00_0x27_hex": "030a000903070000010000ff0f468c28f4010c2c2f10000010000101f4010194050014c8190ac8c8"},
+    "8": {"range_min": 1210, "range_max": 2886, "range_frozen": true, "offset_raw_hex": "a405", "offset_i16": 1444,
+          "freeze_arc": {"motor_id": 8, "min_angle": 1210, "max_angle": 2886, "midpoint": 3492},
+          "eeprom_0x00_0x27_hex": "030a000903080000010000ff0f468c28f4010c2c2f10000010000101f40101a4050014c8190ac8c8"}
+  }
+}

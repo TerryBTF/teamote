@@ -14,9 +14,10 @@ through a camera, confirms the plan with the user, and drives an **ElRobot** arm
 | `src/kitchen_agent/` | TeaMote app (FastAPI server + `app/static/index.html`). `app/claude_backend.py` connects the app to voice-agent. The sim kitchen and rule/Gemini planners are kept for offline rehearsal. |
 | `voice-agent/` | Separate package (editable dependency, `uv sync --extra claude`): the Claude agent, its tools (`camera_capture`, `ask_confirm`, `vla_execute`), camera sources (`dataset` / `webcam` / `station`) and the `VLAPolicy` interface. `ReplayVLAPolicy` replays recorded teleop episodes; `DummyVLAPolicy` doesn't move the arm. |
 | `src/teleop/` | Leader → follower teleop that maps joints by raw encoder angle |
-| `scripts/` | Station control (`station.sh`), episode recording / replay, bus probe, teleop diagnostics, servo offset restore |
+| `scripts/` | **Tested policy deployment: `run_remote_policy.py`** (SmolVLA / DP over Station TCP, async replanning, safety limits), calibration (`calibration_sync.py`), Station control (`station.sh`), episode recording / replay, bus probe, teleop diagnostics |
 | `configs/` | `hardware.md` (ports, bus serials, cameras), `station.yaml`, camera udev rule, offsets |
-| `smolvla/` | SmolVLA fine-tuned on our dataset (checkpoints on the HF Hub). Runs on the arm via `scripts/replay_episode.py --policy`. |
+| `training/` | Standalone SmolVLA / Diffusion Policy trainers (`train.yaml`). Apache-2.0 code adapted from NormaCore `smolvla_py`. |
+| `smolvla/` | Our dataset and SmolVLA checkpoints on the HF Hub |
 | `video/`, `docs/08-demo-video.md` | Demo video renderer (Playwright + ffmpeg) |
 | `poster/` | Poster |
 

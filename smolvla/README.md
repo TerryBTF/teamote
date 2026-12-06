@@ -36,38 +36,13 @@ The Hub checkpoints are in the older LeRobot format. To run them with LeRobot â‰
 processor format first (`policy_preprocessor.json` / `policy_postprocessor.json`). LeRobot ships a migration
 script for this.
 
-## Train
+## Train and deploy
 
-The checkpoints come from a standard `lerobot-train` run on a Hugging Face GPU. A comparable run:
+- **Train:** [training/](../training/) has the SmolVLA fine-tuning and Diffusion Policy trainers that the team
+  used. Settings are in [training/train.yaml](../training/train.yaml).
+- **Deploy (tested on the arm):** [`scripts/run_remote_policy.py`](../scripts/run_remote_policy.py). The
+  [main README](../README.md#policy-training-and-deployment-tested-on-the-arm) has the steps and the safety limits.
 
-```bash
-lerobot-train \
-  --policy.path=lerobot/smolvla_base \
-  --dataset.repo_id=FN8211/Hackthon-OOD \
-  --policy.chunk_size=10 --policy.n_action_steps=10 \
-  --batch_size=64 --steps=5000 \
-  --output_dir=outputs/train/smolvla_elrobot --policy.device=cuda
-```
-
-## Run on the arm
-
-[`scripts/replay_episode.py`](../scripts/replay_episode.py) runs a checkpoint on the follower through Station.
-It uses the same alignment and safety path as a recorded-episode replay:
-1. It moves slowly to the first pose of `--episode`.
-2. Every `n_action_steps` it reads the live joints and both camera images, which are the training inputs.
-3. It infers an action chunk and executes it at the dataset rate.
-
-```bash
-# Station running, teleop stopped, hold the arm
-python scripts/replay_episode.py --hardware --server localhost --follower-bus <follower-serial> \
-  --episode 1 --policy ~/models/smolvla-best-5000-migrated --task 1 --max-steps 300
-```
-
-Safety options:
-- `--max-jump` aborts the run when a predicted joint goal is too far from the current position.
-- `--binary-gripper` turns the gripper output into a plain open/close.
-- Ctrl+C stops the run, and the arm holds its current pose.
-
-Run the script in a Python environment that has two things:
-- the Station Python client, the same one [`src/teleop`](../src/teleop/) uses from norma-core
-- `lerobot[smolvla]`, which isn't in this project's dependencies
+[`scripts/replay_episode.py --policy`](../scripts/replay_episode.py) is a simpler alternative runner. It needs the
+LeRobot â‰¥ 0.7 checkpoint format. It moves to the first pose of `--episode`, then infers a chunk every
+`n_action_steps` from the live joints and both camera images, and runs it at the dataset rate.
