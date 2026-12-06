@@ -30,7 +30,12 @@ uv run --project ~/norma-core/software/station/examples/st3215-remote-teleop-py 
 ```
 Optional offsets: teleop stopped, pose both arms identically by hand, then add `--capture-offsets`
 (writes `configs/teleop_offsets.json`, used automatically). `--mapping percent` = original behaviour.
-Calibrate both arms in the web UI first (http://localhost:8889 → Calibrate on each bus card).
+The arms must be calibrated. Do **not** recalibrate the follower in the web UI: the Calibrate page zeroes the servo
+offsets, and the recorded datasets and trained policies then no longer match the arm. Restore the recording calibration
+instead (dry run first, then `--apply`):
+```bash
+python scripts/calibration_sync.py restore --calibration configs/follower_calibration_2026-12-03.json
+```
 
 Note: while Station runs, it detaches the kernel UVC driver, so `/dev/video2`/`/dev/video4` disappear.
 Stop Station to use the cameras with LeRobot/OpenCV. Station camera ids are `vid:pid:bus:addr` (decimal),

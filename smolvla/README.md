@@ -58,3 +58,5 @@ script for this.
 [`scripts/replay_episode.py --policy`](../scripts/replay_episode.py) is a simpler alternative runner. It needs the
 LeRobot ≥ 0.7 checkpoint format. It moves to the first pose of `--episode`, then infers a chunk every
 `n_action_steps` from the live joints and both camera images, and runs it at the dataset rate.
+- Use `--fps 30` for the 30 Hz model.
+- `--n-action-steps N` runs only the first N actions of each chunk, then infers again.

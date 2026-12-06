@@ -141,7 +141,7 @@ class SmolVLARunner:
 
     IMAGE_KEYS = ('observation.images.wrist', 'observation.images.third_person')  # Station images[0], [1]
 
-    def __init__(self, path, device, task):
+    def __init__(self, path, device, task, n_action_steps=None):
         import torch
         from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
         from lerobot.policies.factory import make_pre_post_processors
@@ -151,7 +151,11 @@ class SmolVLARunner:
         self.pre, self.post = make_pre_post_processors(
             self.policy.config, str(path), preprocessor_overrides={'device_processor': {'device': device}})
         cfg = self.policy.config
-        self.n_steps = cfg.n_action_steps
+        # Execute only the first n actions of each predicted chunk, then infer again (default: the model's own
+        # n_action_steps). E.g. chunk_size 30 with n_action_steps 15 re-plans halfway through each chunk.
+        self.n_steps = n_action_steps or cfg.n_action_steps
+        if not 1 <= self.n_steps <= cfg.chunk_size:
+            raise ValueError(f'--n-action-steps must be in 1–{cfg.chunk_size} (model chunk_size)')
         missing = set(self.IMAGE_KEYS) - set(cfg.input_features)
         if missing or cfg.output_features['action'].shape != (len(MOTOR_IDS),):
             raise ValueError(f'Checkpoint inputs/outputs do not match this robot (missing {missing})')
@@ -579,6 +583,12 @@ def main():
                              'the episode then only provides the first-frame pose to align to')
     policy.add_argument('--task', help='Prompt for the policy (default: the episode\'s task, e.g. "1")')
     policy.add_argument('--device', default='cuda')
+    policy.add_argument('--fps', type=float,
+                        help='Control rate in Hz for the policy actions (default: the dataset fps, 10). '
+                             'Must match the rate the model was trained at, e.g. 30 for a 30 Hz model')
+    policy.add_argument('--n-action-steps', type=int,
+                        help='Execute this many actions of each predicted chunk, then infer again '
+                             '(default: the model\'s n_action_steps)')
     policy.add_argument('--max-steps', type=int, help='Stop after this many control steps (default: no limit, stop with Ctrl+C)')
     policy.add_argument('--max-jump', type=int, default=800,
                         help='Abort if a predicted arm-joint goal is this many steps from the current position')
@@ -606,12 +616,16 @@ def main():
         parser.error('--policy needs --hardware (live observations come from Station)')
     if args.hardware and (not args.server or not args.follower_bus or args.follower_bus == 'auto'):
         parser.error('--hardware requires --server and an explicit --follower-bus serial')
+    if (args.fps or args.n_action_steps) and not args.policy:
+        parser.error('--fps / --n-action-steps only apply to --policy mode')
     if args.start_tolerance < 0:
         parser.error('--start-tolerance must be nonnegative')
 
     trace = None
     try:
         rows, fps, task = read_episode(args.dataset, args.episode)
+        if args.fps:
+            fps = args.fps  # policy control rate; the episode then only supplies the start pose
         if not 0 <= args.start_frame < len(rows):
             raise ValueError(f'--start-frame must be in 0–{len(rows) - 1} for episode {args.episode}')
         # Everything (alignment pose, GT actions, reference for logging) starts at --start-frame.
@@ -658,7 +672,8 @@ def main():
             runner = None
             if args.policy:
                 # Load and warm up before touching the arm, so the first chunk isn't slow.
-                runner = SmolVLARunner(args.policy.expanduser(), args.device, args.task or task)
+                runner = SmolVLARunner(args.policy.expanduser(), args.device, args.task or task,
+                                       args.n_action_steps)
                 runner.warmup()
             asyncio.run(station_replay(args, reference, goals, fps, log, runner))
         else:
