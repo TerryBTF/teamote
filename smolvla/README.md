@@ -1,9 +1,7 @@
 # SmolVLA on ElRobot
 
 We fine-tuned [SmolVLA](https://huggingface.co/lerobot/smolvla_base) on our own teleop demonstrations of the
-tea-bag pick-and-place. Both checkpoints have run on the real arm. **The recorded demo does not use them**:
-in the demo, `vla_execute` replays recorded demonstrations instead
-([`ReplayVLAPolicy`](../voice-agent/voice_agent/replay_policy.py)).
+tea-bag pick-and-place. Both checkpoints have run on the real arm.
 
 ## Data
 

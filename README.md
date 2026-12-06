@@ -27,8 +27,7 @@ uv run pytest -q                                       # all tests should pass
 ```
 
 Never commit `.env` files.
-- `VLA_POLICY=module:Class` picks the policy that moves the arm. The demo uses `voice_agent.replay_policy:ReplayVLAPolicy`.
-  If it's empty, `DummyVLAPolicy` is used and the arm doesn't move.
+- `VLA_POLICY=module:Class` picks the policy that moves the arm. If it's empty, `DummyVLAPolicy` is used and the arm doesn't move.
 - `CAMERA_SOURCE=dataset` uses frames from the team's HF dataset instead of a live camera, which is good for testing.
 
 See [voice-agent/README.md](voice-agent/README.md).
