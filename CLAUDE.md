@@ -4,32 +4,48 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-Team workspace for the **Embodied with North Star** hackathon: build a useful behaviour on a real **ElRobot** leader/follower arm pair using NormaCore Station and/or LeRobot, training on Hugging Face GPUs. The final task is only announced at kickoff, so before the event the repo is mostly docs (`docs/`, `team/`); on the day it becomes the build log and `src/` / `configs/` fill up. There is no build system, test suite or linter yet. The only executable is `scripts/check_setup.sh`, a read-only laptop sanity check.
+**TeaMote**, built by Team OOD at the *Embodied with North Star* hackathon (Benelux Robotics Hackathon 2026).
+The user orders tea from an iPhone web app by gesture or voice. A Claude Agent SDK agent looks at the table
+through a camera, confirms the plan with the user, and drives an **ElRobot** arm through NormaCore Station.
+`README.md` has setup and run instructions.
 
-Read `docs/02-tech-stack.md` before writing any robot code. It is the main architecture reference: the Station data flow, command formats, and the three solution paths (Station + SmolVLA, LeRobot + ACT, LLM agent over a tool API).
+| Path | What it is |
+|---|---|
+| `src/kitchen_agent/` | TeaMote app (FastAPI server + `app/static/index.html`). `app/claude_backend.py` connects the app to voice-agent. The sim kitchen and rule/Gemini planners are kept for offline rehearsal. |
+| `voice-agent/` | Separate package (editable dependency, `uv sync --extra claude`): the Claude agent, its tools (`camera_capture`, `ask_confirm`, `vla_execute`), camera sources (`dataset` / `webcam` / `station`) and the `VLAPolicy` interface. `ReplayVLAPolicy` replays recorded teleop episodes; `DummyVLAPolicy` doesn't move the arm. |
+| `src/teleop/` | Leader → follower teleop that maps joints by raw encoder angle |
+| `scripts/` | Station control (`station.sh`), episode recording / replay, bus probe, teleop diagnostics, servo offset restore |
+| `configs/` | `hardware.md` (ports, bus serials, cameras), `station.yaml`, camera udev rule, offsets |
+| `smolvla/` | SmolVLA fine-tuning notebook and policy config |
+| `video/`, `docs/08-demo-video.md` | Demo video renderer (Playwright + ffmpeg) |
+| `poster/` | Poster |
 
 ## Commands
 
 ```bash
-scripts/check_setup.sh          # env check; override install locations with STATION_DIR, NORMA_CORE, LEROBOT_ENV
-station --web --tcp             # NormaCore Station: web UI http://localhost:8889, TCP :8888
+uv sync --extra voice --extra claude                     # install app + voice-agent
+uv run pytest -q                                         # offline tests (tests/)
+uv run python -m kitchen_agent.app                       # app at http://localhost:8000 (default planner: claude)
+uv run python -m kitchen_agent.app --planner rule        # offline: sim kitchen, no Claude, no arm
+scripts/station.sh restart                               # NormaCore Station in the background
 ```
 
-External dependencies live outside this repo (default locations that `check_setup.sh` looks in):
-- `~/norma-core`: the norma-core repo. It holds the Station Python client/protobufs, `software/station/examples/st3215-remote-teleop-py` (teleop) and `software/ai/smolvla_py` (SmolVLA train/run). Run them with `uv run`.
-- `~/tools/station`: the Station binary.
-- `~/lerobot-env`: the LeRobot venv (Python 3.12; not 3.13+).
+Keys go in `.env` and `voice-agent/.env` (copy them from the `.env.example` files). Never commit those `.env` files.
+
+External dependencies live outside this repo: `~/norma-core` (Station client, teleop example, SmolVLA),
+`~/tools/station` (Station binary), and optionally `~/lerobot-env` (Python 3.12).
 
 ## Hardware constraints that affect code
 
-- ElRobot is **7+1 DoF, 8 ST3215 motors per arm**, not an SO-100/SO-101 (those have 6). LeRobot's `so101_*` robot types won't work as-is; use whatever ElRobot integration the organisers supply.
-- Station position command: `st3215.Command(target_bus_serial=..., write=ST3215WriteCommand(motor_id, address=0x2A, value=<pos, 2 bytes LE>))` wrapped in `DriverCommand` → `send_commands`. Read state by subscribing with `client.follow("st3215/inference", queue)`. Bus serial can be `auto` when there is a single bus.
-- When teleop or a policy stops, follower torque is turned off and the arm goes limp. Any controller code should handle shutdown deliberately, and safety limits such as `--max-delta-ticks` and the current thresholds in `station.yaml` should stay on.
-- In LeRobot, the robot/teleop `id` keys the calibration file, and camera names become dataset keys. Keep both the same across record, train and rollout.
+- ElRobot is **7+1 DoF, 8 ST3215 motors per arm**, not an SO-100/SO-101. LeRobot's `so101_*` types don't fit as-is.
+- Station position command: `st3215.Command(target_bus_serial=..., write=ST3215WriteCommand(motor_id, address=0x2A, value=<pos, 2 bytes LE>))`
+  wrapped in `DriverCommand` → `send_commands`. Read state with `client.follow("st3215/inference", queue)`.
+- When teleop or a policy stops, follower torque goes off and the arm drops. Shutdown has to be handled deliberately.
+  Keep the safety limits on (`--max-delta-ticks`, current thresholds in `station.yaml`).
+- Station opens USB cameras itself, so a camera Station holds can't also be opened through OpenCV.
 
-## Repo conventions (from `team/workflow.md`)
+## Conventions
 
-- `main` must always run. Use short branches named `<name>/<topic>` and merge quickly.
-- Never commit datasets, checkpoints, videos or tokens (`.gitignore` covers `data/`, `outputs/`, `checkpoints/`, `*.safetensors`, `*.parquet`, `*.mp4`, `.env`, …). Datasets and models go to the HF Hub; put their links in `logs/experiments.md`.
-- Commit configs that were actually used for a run to `configs/` so the run can be reproduced.
-- Logs: `logs/experiments.md` gets **one change per row**. `logs/failures.md` records where behaviour broke and why. `logs/decisions.md` records approach choices and what was dropped.
+- Never commit datasets, checkpoints, videos, agent traces (`logs/`) or tokens. `.gitignore` covers them.
+  Datasets and models go to the Hugging Face Hub, and the repo links to them.
+- Commit the configs that a run actually used to `configs/`.

@@ -29,3 +29,7 @@ logs/runs/
 logs/claude/
 research_notes/*
 reports/
+
+# local editor / Claude Code settings
+.claude/
+.pytest_cache/

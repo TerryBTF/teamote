@@ -10,7 +10,7 @@ Sources (git-ignored, in data/video/):
   screencast_1231.webm   app, gesture order, black tea out -> green (case 2) starts 12:31:43
   raw/IMG_9311.MOV       arm, case 2 (green tea)                           starts 12:32:12
   teleop_teabag.mp4 / station_ui.mp4   training footage
-Get them with: git show origin/terry/vla-replay:demo_videos/... (the .MOV files are in Git LFS).
+The raw footage is not in this repository; put your own recordings under data/video/ with these names.
 
 Output: data/video/build/segNN.mp4 and data/video/build/teamote_demo.mp4.
 Text: title/chapter/next/end cards in video/cards.html; subtitles, timings and crops in SEGMENTS below.

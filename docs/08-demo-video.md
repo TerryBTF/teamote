@@ -23,7 +23,7 @@ Only case 1 keeps the original sound: the voice order is the thing being shown. 
 ## Render
 
 ```bash
-# footage (git-ignored) goes in data/video/; the MOVs are in Git LFS on terry/vla-replay
+# raw footage is not in this repo: put it in data/video/ (git-ignored), file names as in video/render.py
 uv run --no-project --with playwright python video/render.py        # ~2 min → data/video/build/teamote_demo.mp4
 uv run --no-project --with playwright python video/render.py 9 10   # re-render only some segments
 ```
