@@ -10,11 +10,6 @@ agent** ([voice-agent](voice-agent/), Claude Agent SDK) takes over:
 
 It reports back by voice and adapts when the table isn't as expected.
 
-**What moves the arm in the demo:** `ReplayVLAPolicy`. Claude looks at the table and picks the box slot that holds the
-requested tea. The policy then replays a teleop demonstration recorded for that slot, on the real arm through Station.
-We also fine-tuned **SmolVLA** on those demonstrations and ran the checkpoints on the arm, but they are not used in the
-demo. See [smolvla/](smolvla/) for the data, the checkpoints and how to run them.
-
 ```
 iPhone (Safari web app) ──USB──► laptop: TeaMote app ──► Claude Code agent (voice-agent) ──► policy ──────► ElRobot arm
   gestures · voice                order dialog · STOP     camera_capture · ask_confirm ·        (Station)
